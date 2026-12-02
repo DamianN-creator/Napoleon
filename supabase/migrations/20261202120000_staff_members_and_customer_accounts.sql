@@ -129,29 +129,7 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now(),
   CONSTRAINT customer_profiles_name_len CHECK (char_length(name) <= 100),
-  CONSTRAINT customer_profiles_phone_format CHECK (phone = '' OR phone ~ '^[0-9+() -]{6,25}
-
-ALTER TABLE customer_profiles ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Customers can read own profile" ON customer_profiles;
-CREATE POLICY "Customers can read own profile"
-  ON customer_profiles FOR SELECT
-  TO authenticated
-  USING (user_id = auth.uid() OR public.is_staff());
-
-DROP POLICY IF EXISTS "Customers can create own profile" ON customer_profiles;
-CREATE POLICY "Customers can create own profile"
-  ON customer_profiles FOR INSERT
-  TO authenticated
-  WITH CHECK (user_id = auth.uid());
-
-DROP POLICY IF EXISTS "Customers can update own profile" ON customer_profiles;
-CREATE POLICY "Customers can update own profile"
-  ON customer_profiles FOR UPDATE
-  TO authenticated
-  USING (user_id = auth.uid())
-  WITH CHECK (user_id = auth.uid());
-),
+  CONSTRAINT customer_profiles_phone_format CHECK (phone = '' OR phone ~ '^[0-9+() -]{6,25}$'),
   CONSTRAINT customer_profiles_address_len CHECK (char_length(address) <= 200),
   CONSTRAINT customer_profiles_address_notes_len CHECK (char_length(address_notes) <= 200)
 );
