@@ -199,7 +199,7 @@ async function getNextOrderNumber(): Promise<number> {
 // Si el pedido viene de un cliente logueado en la tienda, devuelve su id de usuario.
 // Con la anon key (cliente sin cuenta) getUser falla y el pedido queda como invitado.
 async function getCustomerUserId(authHeader: string | null): Promise<string | undefined> {
-  const token = authHeader?.replace(/^Bearers+/i, '').trim();
+  const token = authHeader?.replace(/^Bearer\s+/i, '').trim();
   if (!token) return undefined;
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data.user) return undefined;
