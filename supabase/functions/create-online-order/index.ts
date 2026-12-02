@@ -55,6 +55,15 @@ function jsonResponse(body: unknown, status: number) {
   });
 }
 
+// Limites para que nadie pueda mandar pedidos gigantes o textos enormes
+const MAX_ITEMS = 30;
+const MAX_QUANTITY_PER_ITEM = 50;
+const MAX_NAME = 100;
+const MAX_ADDRESS = 400;
+const MAX_NOTES = 500;
+const MAX_CASH = 10_000_000;
+const PHONE_RE = /^[0-9+() -]{6,25}$/;
+
 function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest } | { ok: false; error: string } {
   if (!body || typeof body !== 'object') return { ok: false, error: 'Cuerpo de la solicitud invalido' };
   const b = body as Record<string, unknown>;
@@ -63,6 +72,8 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
   const customerPhone = typeof b.customerPhone === 'string' ? b.customerPhone.trim() : '';
   if (!customerName) return { ok: false, error: 'Falta el nombre del cliente' };
   if (!customerPhone) return { ok: false, error: 'Falta el telefono del cliente' };
+  if (customerName.length > MAX_NAME) return { ok: false, error: 'El nombre es demasiado largo' };
+  if (!PHONE_RE.test(customerPhone)) return { ok: false, error: 'El telefono no es valido' };
 
   const orderType = b.orderType;
   if (orderType !== 'delivery' && orderType !== 'retiro') {
@@ -73,6 +84,7 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
   if (orderType === 'delivery' && !customerAddress) {
     return { ok: false, error: 'Falta la direccion de entrega' };
   }
+  if (customerAddress.length > MAX_ADDRESS) return { ok: false, error: 'La direccion es demasiado larga' };
 
   const paymentMethod = b.paymentMethod;
   if (paymentMethod !== 'efectivo' && paymentMethod !== 'transferencia') {
@@ -82,7 +94,7 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
   let cashAmount: number | undefined;
   if (paymentMethod === 'efectivo') {
     cashAmount = typeof b.cashAmount === 'number' ? b.cashAmount : NaN;
-    if (!Number.isFinite(cashAmount) || cashAmount <= 0) {
+    if (!Number.isFinite(cashAmount) || cashAmount <= 0 || cashAmount > MAX_CASH) {
       return { ok: false, error: 'Falta indicar con cuanto se paga' };
     }
   }
@@ -90,6 +102,10 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
   if (!Array.isArray(b.items) || b.items.length === 0) {
     return { ok: false, error: 'El carrito esta vacio' };
   }
+  if (b.items.length > MAX_ITEMS) return { ok: false, error: 'El pedido tiene demasiados productos' };
+
+  const notes = typeof b.notes === 'string' ? b.notes.trim() : '';
+  if (notes.length > MAX_NOTES) return { ok: false, error: 'Las notas son demasiado largas' };
 
   const items: OnlineOrderItemInput[] = [];
   for (const raw of b.items) {
@@ -97,13 +113,13 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
     const item = raw as Record<string, unknown>;
     const productId = typeof item.productId === 'string' ? item.productId : '';
     const quantity = typeof item.quantity === 'number' ? item.quantity : NaN;
-    if (!productId || !Number.isInteger(quantity) || quantity <= 0) {
+    if (!productId || productId.length > 100 || !Number.isInteger(quantity) || quantity <= 0 || quantity > MAX_QUANTITY_PER_ITEM) {
       return { ok: false, error: 'Item de pedido invalido' };
     }
     items.push({
       productId,
       quantity,
-      notes: typeof item.notes === 'string' ? item.notes.trim() || undefined : undefined,
+      notes: typeof item.notes === 'string' ? item.notes.trim().slice(0, MAX_NOTES) || undefined : undefined,
     });
   }
 
@@ -116,7 +132,7 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
       orderType,
       paymentMethod,
       cashAmount,
-      notes: typeof b.notes === 'string' ? b.notes.trim() || undefined : undefined,
+      notes: notes || undefined,
       items,
     },
   };
@@ -180,7 +196,17 @@ async function getNextOrderNumber(): Promise<number> {
   return current;
 }
 
-async function handleCreateOrder(req: OnlineOrderRequest): Promise<Response> {
+// Si el pedido viene de un cliente logueado en la tienda, devuelve su id de usuario.
+// Con la anon key (cliente sin cuenta) getUser falla y el pedido queda como invitado.
+async function getCustomerUserId(authHeader: string | null): Promise<string | undefined> {
+  const token = authHeader?.replace(/^Bearers+/i, '').trim();
+  if (!token) return undefined;
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return undefined;
+  return data.user.id;
+}
+
+async function handleCreateOrder(req: OnlineOrderRequest, customerUserId?: string): Promise<Response> {
   if (!(await isShopOpen())) {
     return jsonResponse({ error: 'El local esta cerrado en este momento. Intenta mas tarde.' }, 400);
   }
@@ -235,6 +261,7 @@ async function handleCreateOrder(req: OnlineOrderRequest): Promise<Response> {
     notes: req.notes,
     orderType: req.orderType,
     channel: 'online',
+    customerUserId,
     items: orderItems,
     total,
     paymentMethod: req.paymentMethod,
@@ -267,7 +294,8 @@ Deno.serve(async (req: Request) => {
     if (!validation.ok) {
       return jsonResponse({ error: validation.error }, 400);
     }
-    return await handleCreateOrder(validation.value);
+    const customerUserId = await getCustomerUserId(req.headers.get('Authorization'));
+    return await handleCreateOrder(validation.value, customerUserId);
   } catch (error) {
     console.error('Error processing online order request:', error);
     return jsonResponse({ error: 'Error interno del servidor' }, 500);

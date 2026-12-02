@@ -20,6 +20,7 @@ import Stock from './components/Stock';
 import Settings from './components/Settings';
 import ResultsReport from './components/ResultsReport';
 import OnlineStore from './store/OnlineStore';
+import { supabase } from './lib/supabase';
 import { Menu, DollarSign, Lock, Clock, RefreshCw } from 'lucide-react';
 
 function AppContent() {
@@ -222,7 +223,7 @@ function AppContent() {
 }
 
 function AuthGate() {
-  const { session, loading } = useAuth();
+  const { session, loading, isStaff } = useAuth();
 
   if (loading) {
     return (
@@ -234,6 +235,31 @@ function AuthGate() {
 
   if (!session) {
     return <Login />;
+  }
+
+  if (!isStaff) {
+    return (
+      <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
+        <div className="max-w-sm text-center space-y-4">
+          <Lock className="w-10 h-10 text-yellow-400 mx-auto" />
+          <h1 className="text-white font-bold text-xl">Esta cuenta no es del personal</h1>
+          <p className="text-gray-400 text-sm">
+            Las cuentas de clientes solo sirven para la tienda online.
+          </p>
+          <div className="flex flex-col gap-2">
+            <a href="/tienda" className="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-3 rounded-xl">
+              Ir a la tienda
+            </a>
+            <button
+              onClick={() => supabase.auth.signOut()}
+              className="bg-gray-800 border border-gray-700 text-gray-300 py-3 rounded-xl hover:bg-gray-700"
+            >
+              Cerrar sesion
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

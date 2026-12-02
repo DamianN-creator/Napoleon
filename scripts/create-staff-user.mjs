@@ -29,4 +29,13 @@ if (error) {
   process.exit(1);
 }
 
-console.log(`Usuario creado: ${data.user.email} (${data.user.id})`);
+const { error: staffError } = await supabase
+  .from('staff_members')
+  .insert({ user_id: data.user.id });
+
+if (staffError) {
+  console.error('Usuario creado, pero no se pudo marcar como personal:', staffError.message);
+  process.exit(1);
+}
+
+console.log(`Usuario de personal creado: ${data.user.email} (${data.user.id})`);

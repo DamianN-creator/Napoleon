@@ -480,6 +480,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: o.createdAt,
         completedAt: o.rendidoAt || new Date(),
         shiftId: activeShift.id,
+        channel: o.channel,
+        customerUserId: o.customerUserId,
         customerName: o.customerName,
         customerPhone: o.customerPhone,
         customerAddress: o.customerAddress,

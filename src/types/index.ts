@@ -71,6 +71,8 @@ export interface Order {
   notes?: string;
   orderType: OrderType;
   channel?: 'online';
+  // Usuario de la tienda online que hizo el pedido (si estaba logueado)
+  customerUserId?: string;
   tableNumber?: number;
   items: OrderItem[];
   total: number;
@@ -146,6 +148,8 @@ export interface CompletedOrder {
   createdAt: Date;
   completedAt: Date;
   shiftId: string;
+  channel?: 'online';
+  customerUserId?: string;
   customerName: string;
   customerPhone: string;
   customerAddress?: string;

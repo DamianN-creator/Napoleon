@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { storeSupabase as supabase } from '../lib/storeSupabase';
+import { useCustomerAccount, type MyOrder } from './useCustomerAccount';
+import AccountView, { ProfileForm } from './AccountView';
+import { setupStorePwa, useInstallPrompt } from './pwa';
 import { categoryLabels } from '../data/initialData';
 import { Product, ProductCategory } from '../types';
-import { ShoppingCart, Plus, Minus, Trash2, ArrowLeft, Check, RefreshCw, DollarSign, Phone, MessageCircle, MapPin, Clock } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, Trash2, ArrowLeft, Check, RefreshCw, DollarSign, Phone, MessageCircle, MapPin, Clock, User, Download, Share, X } from 'lucide-react';
 
 const QUICK_CASH_AMOUNTS = [1000, 2000, 5000, 10000, 20000, 50000];
 
@@ -16,7 +19,7 @@ interface CartItem {
   notes?: string;
 }
 
-type View = 'catalog' | 'cart' | 'checkout' | 'confirmation';
+type View = 'catalog' | 'cart' | 'checkout' | 'confirmation' | 'account';
 type OrderType = 'delivery' | 'retiro';
 type PaymentMethod = 'efectivo' | 'transferencia';
 
@@ -41,6 +44,57 @@ export default function OnlineStore() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedOrderNumber, setConfirmedOrderNumber] = useState<number | null>(null);
   const [confirmedChangeAmount, setConfirmedChangeAmount] = useState<number | null>(null);
+  const [customerAddressNotes, setCustomerAddressNotes] = useState('');
+  const [accountReturnView, setAccountReturnView] = useState<View>('catalog');
+
+  const account = useCustomerAccount();
+  const installPrompt = useInstallPrompt();
+
+  useEffect(() => { setupStorePwa(); }, []);
+
+  // Si el cliente vuelve del email de recuperar contrasena, lo llevamos directo a su cuenta
+  useEffect(() => {
+    if (account.recoveringPassword) setView('account');
+  }, [account.recoveringPassword]);
+
+  // Completa el formulario con los datos guardados del cliente (sin pisar lo que ya escribio)
+  useEffect(() => {
+    const p = account.profile;
+    if (!p) return;
+    setCustomerName(prev => prev || p.name);
+    setCustomerPhone(prev => prev || p.phone);
+    setCustomerAddress(prev => prev || p.address);
+    setCustomerAddressNotes(prev => prev || p.addressNotes);
+  }, [account.profile]);
+
+  const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
+
+  // Arma el carrito con los productos de un pedido anterior, a los precios de hoy
+  const repeatOrder = (order: MyOrder) => {
+    const next: CartItem[] = [];
+    let missing = 0;
+    for (const item of order.items) {
+      const product = products.find(p => p.id === item.productId);
+      if (!product) { missing++; continue; }
+      const existing = next.find(i => i.productId === product.id);
+      if (existing) existing.quantity += item.quantity;
+      else next.push({ productId: product.id, productName: product.name, unitPrice: product.price, quantity: item.quantity });
+    }
+    if (next.length === 0) {
+      setRepeatNotice('Los productos de ese pedido ya no estan disponibles.');
+      return;
+    }
+    setCart(next);
+    setRepeatNotice(missing > 0 ? 'Algunos productos de ese pedido ya no estan disponibles y no se agregaron.' : null);
+    setView('cart');
+  };
+
+  const mustCompleteProfile = Boolean(account.session && account.ready && account.profile && !account.profileComplete);
+
+  const openAccount = () => {
+    setAccountReturnView(view === 'account' ? 'catalog' : view === 'confirmation' ? 'catalog' : view);
+    setView('account');
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -121,11 +175,13 @@ export default function OnlineStore() {
     setSubmitting(true);
     setSubmitError(null);
 
+    const addressForOrder = [customerAddress.trim(), customerAddressNotes.trim()].filter(Boolean).join(' - ');
+
     const { data, error } = await supabase.functions.invoke('create-online-order', {
       body: {
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        customerAddress: orderType === 'delivery' ? customerAddress.trim() : undefined,
+        customerAddress: orderType === 'delivery' ? addressForOrder : undefined,
         orderType,
         paymentMethod,
         cashAmount: paymentMethod === 'efectivo' ? Number(cashInput) : undefined,
@@ -139,6 +195,16 @@ export default function OnlineStore() {
     if (error || !data || data.error) {
       setSubmitError(data?.error || 'No pudimos confirmar tu pedido. Intenta de nuevo.');
       return;
+    }
+
+    // Guarda los datos usados en el pedido para la proxima vez
+    if (account.session) {
+      void account.saveProfile({
+        name: customerName.trim(),
+        phone: customerPhone.trim(),
+        address: orderType === 'delivery' ? customerAddress.trim() : account.profile?.address ?? '',
+        addressNotes: orderType === 'delivery' ? customerAddressNotes.trim() : account.profile?.addressNotes ?? '',
+      });
     }
 
     setConfirmedOrderNumber(data.orderNumber);
@@ -208,7 +274,7 @@ export default function OnlineStore() {
         <div className="max-w-4xl mx-auto flex items-center gap-3">
           {view !== 'catalog' && (
             <button
-              onClick={() => setView(view === 'checkout' ? 'cart' : 'catalog')}
+              onClick={() => setView(view === 'checkout' ? 'cart' : view === 'account' ? accountReturnView : 'catalog')}
               className="text-gray-400 hover:text-white p-1"
             >
               <ArrowLeft className="w-6 h-6" />
@@ -241,12 +307,65 @@ export default function OnlineStore() {
               </span>
             </div>
           </div>
+          <button
+            onClick={openAccount}
+            aria-label={account.session ? 'Mi cuenta' : 'Ingresar'}
+            className={`ml-auto shrink-0 flex flex-col items-center gap-1 text-xs ${view === 'account' ? 'text-yellow-400' : 'text-gray-300 hover:text-yellow-400'}`}
+          >
+            <span className={`w-10 h-10 rounded-full flex items-center justify-center border ${account.session ? 'bg-yellow-500 text-gray-900 border-yellow-500' : 'bg-gray-700 border-gray-600'}`}>
+              {account.session && account.profile?.name
+                ? <span className="font-bold text-base">{account.profile.name.trim().charAt(0).toUpperCase()}</span>
+                : <User className="w-5 h-5" />}
+            </span>
+            {account.session ? 'Mi cuenta' : 'Ingresar'}
+          </button>
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto p-4">
-        {view === 'catalog' && (
+        {mustCompleteProfile && (
+          <div className="max-w-md mx-auto">
+            <ProfileForm account={account} required />
+          </div>
+        )}
+
+        {!mustCompleteProfile && view === 'account' && (
+          <div className="max-w-md mx-auto">
+            {repeatNotice && <p className="text-yellow-400 text-sm mb-3">{repeatNotice}</p>}
+            <AccountView account={account} onRepeat={repeatOrder} />
+          </div>
+        )}
+
+        {!mustCompleteProfile && view === 'catalog' && (
           <div className="space-y-4">
+            {installPrompt.mode && (
+              <div className="bg-gray-800 border border-yellow-500/40 rounded-xl p-3 flex items-center gap-3">
+                <img src="/icons/icon-192.png" alt="" className="w-10 h-10 rounded-lg shrink-0" />
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="text-white font-medium">Instala la app de Napoleon</p>
+                  {installPrompt.mode === 'prompt' ? (
+                    <p className="text-gray-400">Pedi en segundos desde tu celular.</p>
+                  ) : (
+                    <p className="text-gray-400">
+                      Toca <Share className="w-3.5 h-3.5 inline -mt-0.5" /> Compartir y despues "Agregar a inicio".
+                    </p>
+                  )}
+                </div>
+                {installPrompt.mode === 'prompt' && (
+                  <button
+                    onClick={installPrompt.install}
+                    className="shrink-0 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold px-3 py-2 rounded-lg text-sm flex items-center gap-1"
+                  >
+                    <Download className="w-4 h-4" />
+                    Instalar
+                  </button>
+                )}
+                <button onClick={installPrompt.dismiss} aria-label="Cerrar" className="shrink-0 text-gray-500 hover:text-gray-300 p-1">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {availableCategories.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sticky top-[113px] bg-gray-900 z-10">
                 {availableCategories.map(category => (
@@ -320,9 +439,10 @@ export default function OnlineStore() {
           </div>
         )}
 
-        {view === 'cart' && (
+        {!mustCompleteProfile && view === 'cart' && (
           <div className="space-y-4">
             <h2 className="text-white font-bold text-lg">Tu pedido</h2>
+            {repeatNotice && <p className="text-yellow-400 text-sm">{repeatNotice}</p>}
             {cart.length === 0 ? (
               <p className="text-gray-400">Tu carrito esta vacio.</p>
             ) : (
@@ -362,9 +482,21 @@ export default function OnlineStore() {
           </div>
         )}
 
-        {view === 'checkout' && (
+        {!mustCompleteProfile && view === 'checkout' && (
           <div className="space-y-4">
             <h2 className="text-white font-bold text-lg">Tus datos</h2>
+
+            {account.ready && !account.session && (
+              <button
+                onClick={openAccount}
+                className="w-full bg-gray-800 border border-yellow-500/40 rounded-xl p-3 flex items-center gap-3 text-left hover:bg-gray-700"
+              >
+                <User className="w-5 h-5 text-yellow-400 shrink-0" />
+                <span className="text-sm text-gray-300">
+                  <span className="text-white font-medium">Ingresa o crea tu cuenta</span> para que tus datos queden guardados y pedir mas rapido la proxima vez.
+                </span>
+              </button>
+            )}
 
             <div>
               <label className="text-gray-400 text-sm block mb-1">Nombre</label>
@@ -412,7 +544,13 @@ export default function OnlineStore() {
                   value={customerAddress}
                   onChange={e => setCustomerAddress(e.target.value)}
                   className="w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none"
-                  placeholder="Calle, numero, referencia"
+                  placeholder="Calle y numero"
+                />
+                <input
+                  value={customerAddressNotes}
+                  onChange={e => setCustomerAddressNotes(e.target.value)}
+                  className="w-full mt-2 bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none"
+                  placeholder="Referencia: piso, depto, porton... (opcional)"
                 />
               </div>
             )}
@@ -514,7 +652,7 @@ export default function OnlineStore() {
           </div>
         )}
 
-        {view === 'confirmation' && (
+        {!mustCompleteProfile && view === 'confirmation' && (
           <div className="flex flex-col items-center text-center py-16 gap-4">
             <div className="bg-green-500/20 w-20 h-20 rounded-full flex items-center justify-center">
               <Check className="w-10 h-10 text-green-400" />
@@ -541,7 +679,7 @@ export default function OnlineStore() {
         )}
       </main>
 
-      {view === 'catalog' && cart.length > 0 && (
+      {!mustCompleteProfile && view === 'catalog' && cart.length > 0 && (
         <button
           onClick={() => setView('cart')}
           className="fixed bottom-4 left-4 right-4 max-w-4xl mx-auto bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-4 rounded-xl flex items-center justify-between px-6 shadow-lg"
