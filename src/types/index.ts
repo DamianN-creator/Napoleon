@@ -60,6 +60,12 @@ export interface OrderItem {
   };
 }
 
+// Registro de cada cambio de estado, para mostrarle al cliente el seguimiento del pedido
+export interface OrderStatusChange {
+  status: OrderStatus;
+  at: Date;
+}
+
 export interface Order {
   id: string;
   orderNumber: number;
@@ -78,6 +84,7 @@ export interface Order {
   total: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
+  statusHistory?: OrderStatusChange[];
   cadeteId?: string;
   cadeteName?: string;
   cashAmount?: number;
@@ -95,6 +102,7 @@ export interface Customer {
   name: string;
   phone: string;
   address?: string;
+  email?: string;
   createdAt: Date;
   totalSpent: number;
   orderCount: number;
@@ -158,6 +166,10 @@ export interface CompletedOrder {
   total: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
+  statusHistory?: OrderStatusChange[];
+  estimatedTime?: number;
+  sentAt?: Date;
+  cadeteName?: string;
   // Set when a superadmin manually edits createdAt from the history view — tells the
   // history grouping to use createdAt directly instead of the shift's open date
   manualDateEdit?: boolean;

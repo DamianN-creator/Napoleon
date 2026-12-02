@@ -200,6 +200,7 @@ export default function OnlineStore() {
     // Guarda los datos usados en el pedido para la proxima vez
     if (account.session) {
       void account.saveProfile({
+        marketingOptIn: account.profile?.marketingOptIn ?? false,
         name: customerName.trim(),
         phone: customerPhone.trim(),
         address: orderType === 'delivery' ? customerAddress.trim() : account.profile?.address ?? '',
@@ -669,9 +670,17 @@ export default function OnlineStore() {
             <p className="text-gray-400 max-w-sm">
               Ya lo recibimos en el local. Te contactamos al telefono que dejaste para coordinar la entrega y el pago.
             </p>
+            {account.session && (
+              <button
+                onClick={openAccount}
+                className="mt-4 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold px-6 py-3 rounded-xl"
+              >
+                Seguir mi pedido
+              </button>
+            )}
             <button
               onClick={() => setView('catalog')}
-              className="mt-4 bg-gray-800 border border-gray-700 text-white font-medium px-6 py-3 rounded-xl hover:bg-gray-700"
+              className={`${account.session ? '' : 'mt-4 '}bg-gray-800 border border-gray-700 text-white font-medium px-6 py-3 rounded-xl hover:bg-gray-700`}
             >
               Hacer otro pedido
             </button>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, ClipboardList, LogOut, Mail, RefreshCw, RotateCcw, ShieldCheck, User } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, LogOut, Mail, RefreshCw, RotateCcw, ShieldCheck, User } from 'lucide-react';
+import OrderTracker, { isActiveOrder } from './OrderTracker';
 import {
   LIMITS,
   validatePassword,
@@ -12,7 +13,7 @@ import {
 const inputClass =
   'w-full bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:border-yellow-500 focus:outline-none';
 
-const EMPTY_PROFILE: CustomerProfile = { name: '', phone: '', address: '', addressNotes: '' };
+const EMPTY_PROFILE: CustomerProfile = { name: '', phone: '', address: '', addressNotes: '', marketingOptIn: false };
 
 type AuthMode = 'login' | 'signup' | 'reset';
 
@@ -50,6 +51,18 @@ function ProfileFields({ value, onChange }: { value: CustomerProfile; onChange: 
         <label className="text-gray-400 text-sm block mb-1">Referencia (opcional)</label>
         <input value={value.addressNotes} onChange={set('addressNotes')} className={inputClass} placeholder="Piso, depto, porton negro..." maxLength={LIMITS.addressNotes} />
       </div>
+      <label className="flex items-start gap-3 bg-gray-800/60 border border-gray-700 rounded-lg p-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={value.marketingOptIn}
+          onChange={e => onChange({ ...value, marketingOptIn: e.target.checked })}
+          className="mt-0.5 w-5 h-5 accent-yellow-500 shrink-0"
+        />
+        <span className="text-sm text-gray-300">
+          Quiero recibir ofertas, promociones y novedades de Napoleon por email.
+          <span className="block text-xs text-gray-500 mt-0.5">Podes darte de baja cuando quieras desde "Mis datos".</span>
+        </span>
+      </label>
     </>
   );
 }
@@ -283,13 +296,19 @@ function statusFor(order: MyOrder) {
 
 function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat: (order: MyOrder) => void }) {
   const { loadOrders, orders, ordersError } = account;
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const hasActive = Boolean(orders?.some(isActiveOrder));
 
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
+
+  // Mientras haya un pedido en curso, refrescamos el seguimiento seguido
   useEffect(() => {
-    void loadOrders();
-    // Refresca el estado de los pedidos en curso mientras la pantalla esta abierta
-    const timer = window.setInterval(() => void loadOrders(), 30000);
+    if (!hasActive) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadOrders();
+    }, 15000);
     return () => window.clearInterval(timer);
-  }, [loadOrders]);
+  }, [hasActive, loadOrders]);
 
   if (ordersError) return <p className="text-red-400 text-sm">{ordersError}</p>;
   if (!orders) {
@@ -308,8 +327,10 @@ function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat:
     <div className="space-y-3">
       {orders.map(order => {
         const status = statusFor(order);
+        const active = isActiveOrder(order);
+        const open = active || expanded === order.id;
         return (
-          <div key={order.id} className="bg-gray-800 border border-gray-700 rounded-xl p-4 space-y-3">
+          <div key={order.id} className={`bg-gray-800 border rounded-xl p-4 space-y-3 ${active ? 'border-yellow-500/60' : 'border-gray-700'}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-white font-bold">Pedido #{order.orderNumber}</p>
@@ -320,6 +341,21 @@ function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat:
               </div>
               <span className={`shrink-0 text-xs font-medium px-2 py-1 rounded-full ${status.className}`}>{status.label}</span>
             </div>
+            {open ? (
+              <div className="pt-1">
+                <OrderTracker order={order} />
+                {!active && (
+                  <button onClick={() => setExpanded(null)} className="text-xs text-gray-400 hover:text-gray-200">
+                    Ocultar seguimiento
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button onClick={() => setExpanded(order.id)} className="text-xs text-gray-400 hover:text-gray-200 flex items-center gap-1">
+                <ChevronDown className="w-3.5 h-3.5" />
+                Ver seguimiento
+              </button>
+            )}
             <ul className="text-sm text-gray-300 space-y-1">
               {order.items.map((item, i) => (
                 <li key={i} className="flex justify-between gap-2">

@@ -25,6 +25,7 @@ interface Customer {
   name: string;
   phone: string;
   address?: string;
+  email?: string;
   createdAt: string;
   totalSpent: number;
   orderCount: number;
@@ -157,10 +158,21 @@ async function fetchProductsById(ids: string[]): Promise<Map<string, Product>> {
   return map;
 }
 
-async function findOrCreateCustomer(name: string, phone: string, address?: string): Promise<string> {
+async function findOrCreateCustomer(name: string, phone: string, address?: string, email?: string): Promise<string> {
   const { data: existing } = await supabase.from('customers').select('id, data');
   const match = existing?.find(row => (row.data as Customer)?.phone === phone);
-  if (match) return match.id as string;
+  if (match) {
+    // Si el cliente compra con su cuenta y la ficha no tiene email, se lo agregamos.
+    // Si el personal ya cargo uno, no lo pisamos.
+    const current = match.data as Customer;
+    if (email && !current.email) {
+      await supabase
+        .from('customers')
+        .update({ data: { ...current, email }, updated_at: new Date().toISOString() })
+        .eq('id', match.id);
+    }
+    return match.id as string;
+  }
 
   const now = new Date().toISOString();
   const customerId = `customer-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -169,6 +181,7 @@ async function findOrCreateCustomer(name: string, phone: string, address?: strin
     name,
     phone,
     address,
+    email,
     createdAt: now,
     totalSpent: 0,
     orderCount: 0,
@@ -196,17 +209,23 @@ async function getNextOrderNumber(): Promise<number> {
   return current;
 }
 
-// Si el pedido viene de un cliente logueado en la tienda, devuelve su id de usuario.
+interface CustomerAccount {
+  userId: string;
+  email?: string;
+}
+
+// Si el pedido viene de un cliente logueado en la tienda, devuelve su usuario y email.
 // Con la anon key (cliente sin cuenta) getUser falla y el pedido queda como invitado.
-async function getCustomerUserId(authHeader: string | null): Promise<string | undefined> {
+async function getCustomerAccount(authHeader: string | null): Promise<CustomerAccount | undefined> {
   const token = authHeader?.replace(/^Bearer\s+/i, '').trim();
   if (!token) return undefined;
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data.user) return undefined;
-  return data.user.id;
+  return { userId: data.user.id, email: data.user.email?.toLowerCase() || undefined };
 }
 
-async function handleCreateOrder(req: OnlineOrderRequest, customerUserId?: string): Promise<Response> {
+async function handleCreateOrder(req: OnlineOrderRequest, account?: CustomerAccount): Promise<Response> {
+  const customerUserId = account?.userId;
   if (!(await isShopOpen())) {
     return jsonResponse({ error: 'El local esta cerrado en este momento. Intenta mas tarde.' }, 400);
   }
@@ -244,7 +263,7 @@ async function handleCreateOrder(req: OnlineOrderRequest, customerUserId?: strin
     ? req.cashAmount! - total
     : undefined;
 
-  await findOrCreateCustomer(req.customerName, req.customerPhone, req.customerAddress);
+  await findOrCreateCustomer(req.customerName, req.customerPhone, req.customerAddress, account?.email);
 
   const orderNumber = await getNextOrderNumber();
   const now = new Date().toISOString();
@@ -268,6 +287,7 @@ async function handleCreateOrder(req: OnlineOrderRequest, customerUserId?: strin
     cashAmount: req.paymentMethod === 'efectivo' ? req.cashAmount : undefined,
     changeAmount,
     status: 'pendiente',
+    statusHistory: [{ status: 'pendiente', at: now }],
   };
 
   const { error } = await supabase.from('orders').insert({ id: orderId, data: order, updated_at: now });
@@ -294,8 +314,8 @@ Deno.serve(async (req: Request) => {
     if (!validation.ok) {
       return jsonResponse({ error: validation.error }, 400);
     }
-    const customerUserId = await getCustomerUserId(req.headers.get('Authorization'));
-    return await handleCreateOrder(validation.value, customerUserId);
+    const account = await getCustomerAccount(req.headers.get('Authorization'));
+    return await handleCreateOrder(validation.value, account);
   } catch (error) {
     console.error('Error processing online order request:', error);
     return jsonResponse({ error: 'Error interno del servidor' }, 500);

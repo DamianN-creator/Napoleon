@@ -68,6 +68,13 @@ interface AppContextType extends AppState {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+// Devuelve el pedido con el nuevo estado y la hora del cambio agregada al historial
+// (es lo que ve el cliente en el seguimiento de su pedido)
+function withStatus(order: Order, status: Order['status'], at = new Date()): Order {
+  if (order.status === status && order.statusHistory?.length) return order;
+  return { ...order, status, statusHistory: [...(order.statusHistory ?? []), { status, at }] };
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { session } = useAuth();
   const [products, setProducts, productsLoading] = useSupabaseTable<Product>('products', initialProducts, session);
@@ -118,6 +125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       orderNumber: getNextOrderNumber(),
       createdAt: now,
       updatedAt: now,
+      statusHistory: [{ status: orderData.status, at: now }],
     };
     setOrders(prev => [...prev, order]);
     return order;
@@ -125,7 +133,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateOrderStatus = useCallback((orderId: string, status: Order['status']) => {
     setOrders(prev => prev.map(o =>
-      o.id === orderId ? { ...o, status, updatedAt: new Date() } : o
+      o.id === orderId ? { ...withStatus(o, status), updatedAt: new Date() } : o
     ));
 
     // Free up cadete when order is rendido or cancelado
@@ -139,7 +147,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [setOrders, setCadetes]);
 
   const updateOrder = useCallback((order: Order) => {
-    setOrders(prev => prev.map(o => o.id === order.id ? { ...order, updatedAt: new Date() } : o));
+    setOrders(prev => prev.map(o => {
+      if (o.id !== order.id) return o;
+      // Si cambio el estado (ej: cocina empieza a preparar), lo registramos en el historial
+      const next = order.status !== o.status
+        ? withStatus({ ...order, status: o.status, statusHistory: o.statusHistory }, order.status)
+        : order;
+      return { ...next, updatedAt: new Date() };
+    }));
   }, [setOrders]);
 
   const updateCompletedOrder = useCallback((order: CompletedOrder) => {
@@ -295,7 +310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setOrders(prev => prev.map(o =>
       o.id === orderId
-        ? { ...o, status: 'enviado' as const, cadeteId, cadeteName: cadete.name, sentAt: new Date(), updatedAt: new Date() }
+        ? { ...withStatus(o, 'enviado'), cadeteId, cadeteName: cadete.name, sentAt: new Date(), updatedAt: new Date() }
         : o
     ));
   }, [cadetes, setCadetes, setOrders]);
@@ -306,7 +321,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!order) return;
 
     setOrders(prev => prev.map(o =>
-      o.id === orderId ? { ...o, status: 'rendido' as const, rendidoAt: new Date(), updatedAt: new Date() } : o
+      o.id === orderId ? { ...withStatus(o, 'rendido'), rendidoAt: new Date(), updatedAt: new Date() } : o
     ));
 
     // Remove order from cadete's current assignments and increment deliveries
@@ -490,6 +505,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         total: o.total,
         paymentMethod: o.paymentMethod,
         status: o.status,
+        statusHistory: o.statusHistory,
+        estimatedTime: o.estimatedTime,
+        sentAt: o.sentAt,
+        cadeteName: o.cadeteName,
       }));
 
     setCompletedOrders(prev => [...prev, ...completedOrdersToSave]);

@@ -18,7 +18,10 @@ import {
   Trash2,
   Download,
   X,
+  Mail,
 } from 'lucide-react';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 type CustomerOrder = Order | CompletedOrder;
 
@@ -41,12 +44,17 @@ export default function Customers() {
     name: '',
     phone: '',
     address: '',
+    email: '',
   });
+
+  const emailInvalid = formData.email.trim() !== '' && !EMAIL_RE.test(formData.email.trim());
+  const canSave = Boolean(formData.name.trim() && formData.phone.trim() && !emailInvalid);
 
   const filteredCustomers = useMemo(() => {
     let result = customers.filter(c =>
       c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.phone.includes(searchTerm)
+      c.phone.includes(searchTerm) ||
+      (c.email ?? '').toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     if (sortBy === 'name') {
@@ -63,12 +71,12 @@ export default function Customers() {
   const closeModal = () => {
     setShowAddModal(false);
     setEditingCustomer(null);
-    setFormData({ name: '', phone: '', address: '' });
+    setFormData({ name: '', phone: '', address: '', email: '' });
   };
 
   const openEditModal = (customer: Customer) => {
     setEditingCustomer(customer);
-    setFormData({ name: customer.name, phone: customer.phone, address: customer.address || '' });
+    setFormData({ name: customer.name, phone: customer.phone, address: customer.address || '', email: customer.email || '' });
   };
 
   const handleDeleteCustomer = (customer: Customer) => {
@@ -83,7 +91,8 @@ export default function Customers() {
   };
 
   const handleSaveCustomer = () => {
-    if (!formData.name.trim() || !formData.phone.trim()) return;
+    if (!canSave) return;
+    const email = formData.email.trim().toLowerCase() || undefined;
 
     if (editingCustomer) {
       updateCustomer({
@@ -91,6 +100,7 @@ export default function Customers() {
         name: formData.name,
         phone: formData.phone,
         address: formData.address || undefined,
+        email,
       });
     } else {
       const newCustomer: Customer = {
@@ -98,6 +108,7 @@ export default function Customers() {
         name: formData.name,
         phone: formData.phone,
         address: formData.address || undefined,
+        email,
         createdAt: new Date(),
         totalSpent: 0,
         orderCount: 0,
@@ -131,13 +142,14 @@ export default function Customers() {
   };
 
   const exportAllCustomersHistory = () => {
-    const headers = ['Cliente', 'Telefono', 'Numero', 'Fecha', 'Hora', 'Tipo', 'Estado', 'Metodo Pago', 'Items', 'Total'];
+    const headers = ['Cliente', 'Telefono', 'Email', 'Numero', 'Fecha', 'Hora', 'Tipo', 'Estado', 'Metodo Pago', 'Items', 'Total'];
     const rows = customers.flatMap(customer => {
       const customerOrders = getCustomerOrders(customer.id)
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       return customerOrders.map(o => [
         customer.name,
         customer.phone,
+        customer.email ?? '',
         o.orderNumber,
         new Date(o.createdAt).toLocaleDateString('es-AR'),
         new Date(o.createdAt).toLocaleTimeString('es-AR'),
@@ -194,7 +206,7 @@ export default function Customers() {
               Exportar Excel
             </button>
             <button
-              onClick={() => { setEditingCustomer(null); setFormData({ name: '', phone: '', address: '' }); setShowAddModal(true); }}
+              onClick={() => { setEditingCustomer(null); setFormData({ name: '', phone: '', address: '', email: '' }); setShowAddModal(true); }}
               className="bg-pink-500 hover:bg-pink-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2"
             >
               <Users className="w-5 h-5" />
@@ -296,9 +308,15 @@ export default function Customers() {
                       {customer.name.charAt(0).toUpperCase()}
                     </span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-white font-medium">{customer.name}</p>
                     <p className="text-gray-400 text-sm">{customer.phone}</p>
+                    {customer.email && (
+                      <p className="text-gray-500 text-xs truncate flex items-center gap-1" title={customer.email}>
+                        <Mail className="w-3 h-3 shrink-0" />
+                        {customer.email}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
@@ -398,6 +416,21 @@ export default function Customers() {
                   placeholder="Direccion (opcional)"
                 />
               </div>
+
+              <div>
+                <label className="text-gray-400 text-sm">Email</label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={e => setFormData({ ...formData, email: e.target.value })}
+                  className={`w-full bg-gray-700 text-white px-4 py-2 rounded-lg border focus:outline-none mt-1 ${
+                    emailInvalid ? 'border-red-500 focus:border-red-500' : 'border-gray-600 focus:border-pink-500'
+                  }`}
+                  placeholder="Email (opcional)"
+                  maxLength={254}
+                />
+                {emailInvalid && <p className="text-red-400 text-xs mt-1">El email no es valido</p>}
+              </div>
             </div>
 
             <div className="flex gap-3 mt-6">
@@ -409,9 +442,9 @@ export default function Customers() {
               </button>
               <button
                 onClick={handleSaveCustomer}
-                disabled={!formData.name.trim() || !formData.phone.trim()}
+                disabled={!canSave}
                 className={`flex-1 py-2 rounded-lg transition-colors ${
-                  formData.name.trim() && formData.phone.trim()
+                  canSave
                     ? 'bg-pink-500 hover:bg-pink-600 text-white'
                     : 'bg-gray-600 text-gray-400 cursor-not-allowed'
                 }`}
@@ -487,6 +520,17 @@ export default function Customers() {
                   <p className="text-gray-400 text-sm">Ticket Prom.</p>
                 </div>
               </div>
+
+              {/* Email */}
+              {showDetail.email && (
+                <a
+                  href={`mailto:${showDetail.email}`}
+                  className="bg-gray-750 rounded-lg p-4 flex items-center gap-3 hover:bg-gray-700"
+                >
+                  <Mail className="w-5 h-5 text-pink-400 shrink-0" />
+                  <span className="text-white break-all">{showDetail.email}</span>
+                </a>
+              )}
 
               {/* Address */}
               {showDetail.address && (

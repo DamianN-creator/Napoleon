@@ -7,6 +7,8 @@ export interface CustomerProfile {
   phone: string;
   address: string;
   addressNotes: string;
+  // Acepto recibir ofertas, promociones y novedades por email
+  marketingOptIn: boolean;
 }
 
 export interface MyOrderItem {
@@ -26,9 +28,14 @@ export interface MyOrder {
   total: number;
   customerAddress: string | null;
   items: MyOrderItem[];
+  statusHistory: { status: string; at: string }[];
+  estimatedTime: number | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  cadeteName: string | null;
 }
 
-const EMPTY_PROFILE: CustomerProfile = { name: '', phone: '', address: '', addressNotes: '' };
+const EMPTY_PROFILE: CustomerProfile = { name: '', phone: '', address: '', addressNotes: '', marketingOptIn: false };
 
 // Mismas reglas que las restricciones de la tabla customer_profiles
 export const LIMITS = { name: 100, address: 200, addressNotes: 200 };
@@ -71,6 +78,7 @@ function profileFromMetadata(meta: Record<string, unknown>): CustomerProfile {
     phone: str(meta.phone),
     address: str(meta.address),
     addressNotes: str(meta.addressNotes),
+    marketingOptIn: meta.marketingOptIn === true,
   };
 }
 
@@ -108,6 +116,7 @@ export function useCustomerAccount() {
       phone: next.phone.trim(),
       address: next.address.trim(),
       address_notes: next.addressNotes.trim(),
+      marketing_opt_in: next.marketingOptIn,
       updated_at: new Date().toISOString(),
     });
   }, []);
@@ -118,13 +127,19 @@ export function useCustomerAccount() {
     setReady(false);
     storeSupabase
       .from('customer_profiles')
-      .select('name, phone, address, address_notes')
+      .select('name, phone, address, address_notes, marketing_opt_in')
       .eq('user_id', userId)
       .maybeSingle()
       .then(async ({ data }) => {
         if (cancelled) return;
         if (data) {
-          setProfile({ name: data.name, phone: data.phone, address: data.address, addressNotes: data.address_notes });
+          setProfile({
+            name: data.name,
+            phone: data.phone,
+            address: data.address,
+            addressNotes: data.address_notes,
+            marketingOptIn: data.marketing_opt_in === true,
+          });
         } else {
           // Primer acceso: tomamos lo que cargo al registrarse y lo guardamos en su perfil
           const fromSignup = profileFromMetadata(session?.user?.user_metadata ?? {});
@@ -165,6 +180,11 @@ export function useCustomerAccount() {
       total: Number(row.total),
       customerAddress: (row.customer_address as string) ?? null,
       items: (row.items as MyOrderItem[]) ?? [],
+      statusHistory: (row.status_history as { status: string; at: string }[]) ?? [],
+      estimatedTime: (row.estimated_time as number | null) ?? null,
+      sentAt: (row.sent_at as string | null) ?? null,
+      deliveredAt: (row.delivered_at as string | null) ?? null,
+      cadeteName: (row.cadete_name as string | null) ?? null,
     })));
   }, [userId]);
 
@@ -182,6 +202,7 @@ export function useCustomerAccount() {
           phone: data.phone.trim(),
           address: data.address.trim(),
           addressNotes: data.addressNotes.trim(),
+          marketingOptIn: data.marketingOptIn,
         },
         emailRedirectTo: storeRedirectUrl(),
       },
