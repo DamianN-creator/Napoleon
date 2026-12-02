@@ -215,6 +215,35 @@ export default function OnlineStore() {
     setView('confirmation');
   };
 
+  // Se muestra en el catalogo y tambien con la tienda cerrada, para poder instalar la app a cualquier hora
+  const installBanner = installPrompt.mode ? (
+    <div className="bg-gray-800 border border-yellow-500/40 rounded-xl p-3 flex items-center gap-3 text-left w-full">
+      <img src="/icons/icon-192.png" alt="" className="w-10 h-10 rounded-lg shrink-0" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="text-white font-medium">Instala la app de Napoleon</p>
+        {installPrompt.mode === 'prompt' ? (
+          <p className="text-gray-400">Pedi en segundos desde tu celular.</p>
+        ) : (
+          <p className="text-gray-400">
+            Toca <Share className="w-3.5 h-3.5 inline -mt-0.5" /> Compartir y despues "Agregar a inicio".
+          </p>
+        )}
+      </div>
+      {installPrompt.mode === 'prompt' && (
+        <button
+          onClick={installPrompt.install}
+          className="shrink-0 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold px-3 py-2 rounded-lg text-sm flex items-center gap-1"
+        >
+          <Download className="w-4 h-4" />
+          Instalar
+        </button>
+      )}
+      <button onClick={installPrompt.dismiss} aria-label="Cerrar" className="shrink-0 text-gray-500 hover:text-gray-300 p-1">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  ) : null;
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
@@ -265,6 +294,7 @@ export default function OnlineStore() {
             Santa Fe 153
           </span>
         </div>
+        {installBanner && <div className="mt-4 w-full max-w-md">{installBanner}</div>}
       </div>
     );
   }
@@ -339,33 +369,7 @@ export default function OnlineStore() {
 
         {!mustCompleteProfile && view === 'catalog' && (
           <div className="space-y-4">
-            {installPrompt.mode && (
-              <div className="bg-gray-800 border border-yellow-500/40 rounded-xl p-3 flex items-center gap-3">
-                <img src="/icons/icon-192.png" alt="" className="w-10 h-10 rounded-lg shrink-0" />
-                <div className="min-w-0 flex-1 text-sm">
-                  <p className="text-white font-medium">Instala la app de Napoleon</p>
-                  {installPrompt.mode === 'prompt' ? (
-                    <p className="text-gray-400">Pedi en segundos desde tu celular.</p>
-                  ) : (
-                    <p className="text-gray-400">
-                      Toca <Share className="w-3.5 h-3.5 inline -mt-0.5" /> Compartir y despues "Agregar a inicio".
-                    </p>
-                  )}
-                </div>
-                {installPrompt.mode === 'prompt' && (
-                  <button
-                    onClick={installPrompt.install}
-                    className="shrink-0 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold px-3 py-2 rounded-lg text-sm flex items-center gap-1"
-                  >
-                    <Download className="w-4 h-4" />
-                    Instalar
-                  </button>
-                )}
-                <button onClick={installPrompt.dismiss} aria-label="Cerrar" className="shrink-0 text-gray-500 hover:text-gray-300 p-1">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            {installBanner}
 
             {availableCategories.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sticky top-[113px] bg-gray-900 z-10">
