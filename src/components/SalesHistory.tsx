@@ -18,6 +18,7 @@ import {
   ChevronUp,
   Eye,
   Pencil,
+  Trash2,
 } from 'lucide-react';
 
 type WeekdayMetricKey = 'qty' | 'revenue' | 'ticket';
@@ -41,7 +42,8 @@ const WEEKDAY_MAX_BAR_HEIGHT = WEEKDAY_CHART_HEIGHT - WEEKDAY_LABEL_RESERVE;
 const WEEKDAY_BAR_WIDTH = 28;
 
 export default function SalesHistory() {
-  const { orders, completedOrders, cashShifts, updateOrder, updateCompletedOrder } = useApp();
+  const { orders, completedOrders, cashShifts, updateOrder, updateCompletedOrder, deleteSale } = useApp();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { isSuperAdmin } = useAuth();
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
@@ -63,7 +65,14 @@ export default function SalesHistory() {
   const closeOrderDetail = useCallback(() => {
     setShowOrderDetail(null);
     setEditForm(null);
+    setConfirmDelete(false);
   }, []);
+
+  const handleDeleteSale = useCallback(() => {
+    if (!showOrderDetail) return;
+    deleteSale(showOrderDetail.id);
+    closeOrderDetail();
+  }, [showOrderDetail, deleteSale, closeOrderDetail]);
 
   const startEditOrder = useCallback((order: HistoryOrder) => {
     const d = new Date(order.createdAt);
@@ -767,12 +776,46 @@ export default function SalesHistory() {
                       <Pencil className="w-5 h-5" />
                     </button>
                   )}
+                  {isSuperAdmin && !editForm && (
+                    <button
+                      onClick={() => setConfirmDelete(true)}
+                      className="text-white/80 hover:text-white"
+                      title="Borrar venta"
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  )}
                   <button onClick={closeOrderDetail} className="text-white/80 hover:text-white text-xl">
                     &times;
                   </button>
                 </div>
               </div>
             </div>
+
+            {confirmDelete && isSuperAdmin && (
+              <div className="m-6 mb-0 bg-red-500/10 border border-red-500/50 rounded-lg p-4 space-y-3">
+                <p className="text-red-300 font-bold">Borrar el pedido #{showOrderDetail.orderNumber}?</p>
+                <p className="text-gray-300 text-sm">
+                  Se elimina del historial de forma permanente (${showOrderDetail.total.toLocaleString()}).
+                  Tambien se devuelve al stock lo que consumio, se le resta la entrega al cadete y,
+                  si la caja ya esta cerrada, se corrige su resumen de ventas. No se puede deshacer.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    className="flex-1 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleDeleteSale}
+                    className="flex-1 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg"
+                  >
+                    Borrar definitivamente
+                  </button>
+                </div>
+              </div>
+            )}
 
             {editForm ? (
               <div className="p-6 space-y-4">

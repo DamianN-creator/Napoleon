@@ -56,6 +56,7 @@ interface AppContextType extends AppState {
   getActiveCashShift: () => CashShift | undefined;
   clearCurrentSessionData: () => void;
   deleteCashShift: (shiftId: string) => void;
+  deleteSale: (orderId: string) => void;
   bulkCategorizeExpenses: (rules: { category: ExpenseCategory; keywords: string[] }[]) => number;
 
   // Reports
@@ -563,6 +564,83 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cashShifts, completedOrders, stockMovements, setCashShifts, setCompletedOrders, setRawMaterials, setStockMovements]);
 
+  // Borra una venta del historial (rendida o cancelada) y deshace lo que dejo:
+  // devuelve el stock consumido, le resta la entrega al cadete y, si la caja ya
+  // estaba cerrada, corrige su resumen de ventas. El arqueo (lo contado) no se toca.
+  const deleteSale = useCallback((orderId: string) => {
+    const active = orders.find(o => o.id === orderId);
+    const archived = completedOrders.find(o => o.id === orderId);
+    const sale = active ?? archived;
+    if (!sale) return;
+    if (active && active.status !== 'rendido' && active.status !== 'cancelado') return;
+
+    if (active) setOrders(prev => prev.filter(o => o.id !== orderId));
+    if (archived) setCompletedOrders(prev => prev.filter(o => o.id !== orderId));
+
+    const consumed = stockMovements.filter(m => m.type === 'consumo' && m.orderId === orderId);
+    if (consumed.length > 0) {
+      const restock: Record<string, number> = {};
+      consumed.forEach(m => {
+        restock[m.rawMaterialId] = (restock[m.rawMaterialId] || 0) + Math.abs(m.quantity);
+      });
+      setRawMaterials(prev => prev.map(rm =>
+        restock[rm.id] !== undefined ? { ...rm, currentStock: rm.currentStock + restock[rm.id] } : rm
+      ));
+      const consumedIds = new Set(consumed.map(m => m.id));
+      setStockMovements(prev => prev.filter(m => !consumedIds.has(m.id)));
+    }
+
+    if (sale.status === 'rendido') {
+      const cadeteId = active?.cadeteId;
+      const cadeteName = sale.cadeteName;
+      if (cadeteId || cadeteName) {
+        setCadetes(prev => prev.map(c =>
+          (cadeteId ? c.id === cadeteId : c.name === cadeteName)
+            ? { ...c, deliveries: Math.max(0, c.deliveries - 1) }
+            : c
+        ));
+      }
+    }
+
+    if (archived && archived.status === 'rendido') {
+      setCashShifts(prev => prev.map(s => {
+        if (s.id !== archived.shiftId || !s.salesSummary) return s;
+        const ss = s.salesSummary;
+        const byMethod = {
+          efectivo: 'cashSales',
+          tarjeta: 'cardSales',
+          transferencia: 'transferSales',
+          qr: 'qrSales',
+        } as const;
+        const methodKey = byMethod[archived.paymentMethod];
+        const totalSales = Math.max(0, ss.totalSales - archived.total);
+        const orderCount = Math.max(0, ss.orderCount - 1);
+        const topProducts = ss.topProducts
+          .map(p => {
+            const sold = archived.items.filter(i => i.productId === p.productId);
+            return {
+              ...p,
+              quantity: p.quantity - sold.reduce((sum, i) => sum + i.quantity, 0),
+              total: p.total - sold.reduce((sum, i) => sum + i.subtotal, 0),
+            };
+          })
+          .filter(p => p.quantity > 0);
+        return {
+          ...s,
+          salesSummary: {
+            ...ss,
+            totalSales,
+            orderCount,
+            deliveredCount: Math.max(0, ss.deliveredCount - 1),
+            averageTicket: orderCount > 0 ? totalSales / orderCount : 0,
+            ...(methodKey ? { [methodKey]: Math.max(0, ss[methodKey] - archived.total) } : {}),
+            topProducts,
+          },
+        };
+      }));
+    }
+  }, [orders, completedOrders, stockMovements, setOrders, setCompletedOrders, setRawMaterials, setStockMovements, setCadetes, setCashShifts]);
+
   // One-off cleanup for gastos loaded before the category field existed: matches by
   // keyword against the description and fills in the category, without touching
   // movements that already have one. Returns how many were updated.
@@ -726,6 +804,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     getActiveCashShift,
     clearCurrentSessionData,
     deleteCashShift,
+    deleteSale,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,
@@ -780,6 +859,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     getActiveCashShift,
     clearCurrentSessionData,
     deleteCashShift,
+    deleteSale,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,
