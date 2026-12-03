@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { categoryLabels } from '../data/initialData';
+import { categoryLabelFor } from '../data/categories';
 import { ProductCategory } from '../types';
 import {
   Trophy,
@@ -35,7 +35,8 @@ interface ProductRanking {
 }
 
 export default function ProductsRanking() {
-  const { orders, products, completedOrders } = useApp();
+  const { orders, products, completedOrders, productCategories } = useApp();
+  const labelFor = (id: string) => categoryLabelFor(id, productCategories);
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [sortBy, setSortBy] = useState<'quantity' | 'revenue'>('revenue');
@@ -205,7 +206,7 @@ export default function ProductsRanking() {
                 className="bg-gray-750 rounded-lg p-4 cursor-pointer hover:bg-gray-700 transition-colors"
                 onClick={() => setFilterCategory(filterCategory === category ? 'all' : category as ProductCategory)}
               >
-                <p className="text-gray-400 text-xs">{categoryLabels[category]}</p>
+                <p className="text-gray-400 text-xs">{labelFor(category)}</p>
                 <p className="text-white font-bold text-xl">{data.quantity}</p>
                 <p className="text-green-400 text-sm">${data.revenue.toLocaleString()}</p>
                 <div className="w-full bg-gray-600 rounded-full h-2 mt-2">
@@ -303,7 +304,7 @@ export default function ProductsRanking() {
                 {product.productName}
               </p>
               <p className={`text-sm ${idx === 1 ? 'text-gray-700' : 'text-white/80'}`}>
-                {categoryLabels[product.category]}
+                {labelFor(product.category)}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <div>
@@ -361,7 +362,7 @@ export default function ProductsRanking() {
                       </td>
                       <td className="px-4 py-3">
                         <span className="bg-gray-700 text-gray-300 text-xs px-2 py-1 rounded">
-                          {categoryLabels[product.category]}
+                          {labelFor(product.category)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">

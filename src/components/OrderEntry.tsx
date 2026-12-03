@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product, OrderItem, OrderType, PaymentMethod, Customer } from '../types';
-import { initialProducts, categoryLabels, orderTypeLabels, paymentMethodLabels } from '../data/initialData';
+import { initialProducts, orderTypeLabels, paymentMethodLabels } from '../data/initialData';
+import { categoryLabelFor } from '../data/categories';
 import { computeAllCustomerStats } from '../utils/customerStats';
 import {
   Plus,
@@ -22,7 +23,8 @@ import {
 } from 'lucide-react';
 
 export default function OrderEntry() {
-  const { products, extras, addOrder, customers, orders, completedOrders, findCustomerByIdentity, addCustomer, updateProduct } = useApp();
+  const { products, extras, addOrder, customers, orders, completedOrders, findCustomerByIdentity, addCustomer, updateProduct, productCategories } = useApp();
+  const labelFor = (id: string) => categoryLabelFor(id, productCategories);
   // Live-computed per-customer totals — never stored, so they can't drift when orders
   // get edited, reassigned, or deleted after the fact
   const customerStatsMap = useMemo(
@@ -766,7 +768,7 @@ export default function OrderEntry() {
                           : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                       }`}
                     >
-                      {cat === 'all' ? 'Todos' : categoryLabels[cat]}
+                      {cat === 'all' ? 'Todos' : labelFor(cat)}
                     </button>
                   ))}
                 </div>
@@ -793,7 +795,7 @@ export default function OrderEntry() {
                       {isPedidosYa && hasPyPrice && (
                         <p className="text-gray-500 text-xs line-through">${product.price.toLocaleString()}</p>
                       )}
-                      <p className="text-gray-500 text-xs mt-1">{categoryLabels[product.category]}</p>
+                      <p className="text-gray-500 text-xs mt-1">{labelFor(product.category)}</p>
                     </button>
                   );
                 })}

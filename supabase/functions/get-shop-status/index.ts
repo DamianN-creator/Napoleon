@@ -28,7 +28,19 @@ Deno.serve(async (req: Request) => {
   // La tienda ofrece pagar con Mercado Pago solo si la clave esta cargada en el servidor
   const mercadoPago = Boolean(Deno.env.get("MP_ACCESS_TOKEN"));
 
-  return new Response(JSON.stringify({ open, mercadoPago }), {
+  // Categorias creadas desde el sistema (solo id y nombre)
+  const { data: categoriesRow } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'productCategories')
+    .maybeSingle();
+  const categories = Array.isArray(categoriesRow?.value)
+    ? (categoriesRow.value as { id?: unknown; label?: unknown }[])
+      .filter(c => typeof c?.id === 'string' && typeof c?.label === 'string')
+      .map(c => ({ id: c.id as string, label: (c.label as string).slice(0, 40) }))
+    : [];
+
+  return new Response(JSON.stringify({ open, mercadoPago, categories }), {
     status: 200,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });

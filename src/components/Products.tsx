@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { Product, ProductCategory, RecipeItem } from '../types';
-import { categoryLabels } from '../data/initialData';
+import { categoryLabelFor } from '../data/categories';
 import {
   Package,
   Search,
@@ -19,10 +19,32 @@ import {
   Image as ImageIcon,
   Globe,
   RefreshCw,
+  FolderPlus,
 } from 'lucide-react';
 
 export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, rawMaterials, subProducts } = useApp();
+  const { products, addProduct, updateProduct, deleteProduct, rawMaterials, subProducts, productCategories, addProductCategory } = useApp();
+  const labelFor = (id: string) => categoryLabelFor(id, productCategories);
+
+  // Nueva categoria
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+
+  const closeCategoryModal = () => {
+    setShowCategoryModal(false);
+    setNewCategoryName('');
+    setCategoryError(null);
+  };
+
+  const handleCreateCategory = () => {
+    const result = addProductCategory(newCategoryName);
+    if (result.error) {
+      setCategoryError(result.error);
+      return;
+    }
+    closeCategoryModal();
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>('all');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -201,7 +223,9 @@ export default function Products() {
   };
 
   const categoryStats = useMemo(() => {
+    // Todas las categorias aparecen, aunque todavia no tengan productos
     const stats: Record<string, { total: number; available: number }> = {};
+    productCategories.forEach(c => { stats[c.id] = { total: 0, available: 0 }; });
     products.forEach(p => {
       if (!stats[p.category]) {
         stats[p.category] = { total: 0, available: 0 };
@@ -210,7 +234,7 @@ export default function Products() {
       if (p.available) stats[p.category].available++;
     });
     return stats;
-  }, [products]);
+  }, [products, productCategories]);
 
   return (
     <div className="min-h-screen bg-gray-900 p-4 md:p-6">
@@ -225,13 +249,22 @@ export default function Products() {
             </div>
           </div>
 
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2"
-          >
-            <Plus className="w-5 h-5" />
-            Nuevo Producto
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setShowCategoryModal(true)}
+              className="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2"
+            >
+              <FolderPlus className="w-5 h-5" />
+              Nueva Categoria
+            </button>
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2"
+            >
+              <Plus className="w-5 h-5" />
+              Nuevo Producto
+            </button>
+          </div>
         </div>
 
         {/* Category Stats */}
@@ -246,7 +279,7 @@ export default function Products() {
                   : 'bg-gray-800 border-gray-700 hover:border-gray-600'
               }`}
             >
-              <p className="text-white font-medium text-sm">{categoryLabels[cat]}</p>
+              <p className="text-white font-medium text-sm">{labelFor(cat)}</p>
               <p className="text-gray-400 text-xs">{stats.available}/{stats.total} disponibles</p>
             </button>
           ))}
@@ -309,7 +342,7 @@ export default function Products() {
 
                 {/* Category Badge */}
                 <span className="bg-gray-700 text-gray-300 text-xs px-2 py-1 rounded">
-                  {categoryLabels[product.category]}
+                  {labelFor(product.category)}
                 </span>
 
                 {/* Ingredients */}
@@ -504,8 +537,8 @@ export default function Products() {
                   })}
                   className="w-full bg-gray-700 text-white px-4 py-2 rounded-lg border border-gray-600 focus:border-teal-500 focus:outline-none mt-1"
                 >
-                  {Object.entries(categoryLabels).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                  {productCategories.map(c => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
                 </select>
               </div>
@@ -733,6 +766,51 @@ export default function Products() {
               >
                 <Save className="w-5 h-5" />
                 {editingProduct ? 'Guardar Cambios' : 'Crear Producto'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCategoryModal && (
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4" onClick={closeCategoryModal}>
+          <div className="bg-gray-800 rounded-xl border border-gray-700 max-w-sm w-full p-6 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <FolderPlus className="w-5 h-5 text-teal-400" />
+                Nueva Categoria
+              </h2>
+              <button onClick={closeCategoryModal} className="text-gray-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div>
+              <label className="text-gray-400 text-sm">Nombre</label>
+              <input
+                type="text"
+                autoFocus
+                value={newCategoryName}
+                maxLength={40}
+                onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); }}
+                onKeyDown={e => { if (e.key === 'Enter') handleCreateCategory(); }}
+                placeholder="Ej: Sandwiches"
+                className="w-full bg-gray-700 text-white px-4 py-2 rounded-lg border border-gray-600 focus:border-teal-500 focus:outline-none mt-1"
+              />
+              {categoryError && <p className="text-red-400 text-sm mt-2">{categoryError}</p>}
+              <p className="text-gray-500 text-xs mt-2">
+                Despues elegila al crear o editar un producto. En la tienda online aparece cuando tenga productos publicados.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={closeCategoryModal} className="flex-1 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg">
+                Cancelar
+              </button>
+              <button
+                onClick={handleCreateCategory}
+                disabled={!newCategoryName.trim()}
+                className="flex-1 py-2 bg-teal-500 hover:bg-teal-600 text-white font-medium rounded-lg disabled:bg-gray-600 disabled:text-gray-400"
+              >
+                Crear
               </button>
             </div>
           </div>

@@ -7,7 +7,9 @@ export type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta' | 'qr' | 'm
 
 // Estado del cobro online con Mercado Pago
 export type OnlinePaymentStatus = 'aprobado' | 'reembolsado';
-export type ProductCategory = 'pizzas' | 'empanadas' | 'bebidas' | 'postres' | 'promociones';
+// Categorias de fabrica + las que crea el usuario (ver src/data/categories.ts)
+// eslint-disable-next-line @typescript-eslint/ban-types
+export type ProductCategory = 'pizzas' | 'empanadas' | 'bebidas' | 'postres' | 'promociones' | (string & {});
 export type CadeteStatus = 'disponible' | 'en_camino' | 'fuera_de_servicio';
 
 export interface Cadete {

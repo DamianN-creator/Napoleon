@@ -3,6 +3,7 @@ import { useSupabaseTable, useSupabaseValue } from '../hooks/useSupabaseTable';
 import { useAuth } from './AuthContext';
 import { Product, Order, Customer, Cadete, DailyReport, CashShift, CashShiftMovement, ExpenseCategory, CompletedOrder, AppState, RawMaterial, StockMovement, SubProduct, Extra } from '../types';
 import { initialProducts, initialExtras } from '../data/initialData';
+import { ProductCategoryDef, mergeCategories, categoryIdFromLabel } from '../data/categories';
 
 interface AppContextType extends AppState {
   // Products
@@ -57,6 +58,10 @@ interface AppContextType extends AppState {
   clearCurrentSessionData: () => void;
   deleteCashShift: (shiftId: string) => void;
   deleteSale: (orderId: string) => void;
+
+  // Categorias de productos (de fabrica + creadas por el usuario)
+  productCategories: ProductCategoryDef[];
+  addProductCategory: (label: string) => { id?: string; error?: string };
   bulkCategorizeExpenses: (rules: { category: ExpenseCategory; keywords: string[] }[]) => number;
 
   // Reports
@@ -86,6 +91,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cashShifts, setCashShifts, cashShiftsLoading] = useSupabaseTable<CashShift>('cash_shifts', [], session);
   const [completedOrders, setCompletedOrders, completedOrdersLoading] = useSupabaseTable<CompletedOrder>('completed_orders', [], session);
   const [currentOrderNumber, setCurrentOrderNumber, orderNumberLoading] = useSupabaseValue<number>('currentOrderNumber', 1, session);
+  const [customCategories, setCustomCategories] = useSupabaseValue<ProductCategoryDef[]>('productCategories', [], session);
+  const productCategories = useMemo(() => mergeCategories(customCategories), [customCategories]);
+
+  const addProductCategory = useCallback((label: string): { id?: string; error?: string } => {
+    const clean = label.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!clean) return { error: 'Escribi el nombre de la categoria' };
+    const id = categoryIdFromLabel(clean);
+    if (!id) return { error: 'El nombre tiene que tener letras o numeros' };
+    const taken = productCategories.some(c => c.id === id || c.label.toLowerCase() === clean.toLowerCase());
+    if (taken) return { error: 'Ya existe una categoria con ese nombre' };
+    setCustomCategories(prev => [...(Array.isArray(prev) ? prev : []), { id, label: clean }]);
+    return { id };
+  }, [productCategories, setCustomCategories]);
+
   const [rawMaterials, setRawMaterials, rawMaterialsLoading] = useSupabaseTable<RawMaterial>('raw_materials', [], session);
   const [stockMovements, setStockMovements, stockMovementsLoading] = useSupabaseTable<StockMovement>('stock_movements', [], session);
   const [subProducts, setSubProducts, subProductsLoading] = useSupabaseTable<SubProduct>('sub_products', [], session);
@@ -815,6 +834,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearCurrentSessionData,
     deleteCashShift,
     deleteSale,
+    productCategories,
+    addProductCategory,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,
@@ -870,6 +891,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearCurrentSessionData,
     deleteCashShift,
     deleteSale,
+    productCategories,
+    addProductCategory,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,

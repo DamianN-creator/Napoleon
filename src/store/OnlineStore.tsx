@@ -3,13 +3,11 @@ import { storeSupabase as supabase } from '../lib/storeSupabase';
 import { useCustomerAccount, type MyOrder } from './useCustomerAccount';
 import AccountView, { ProfileForm } from './AccountView';
 import { setupStorePwa, useInstallPrompt } from './pwa';
-import { categoryLabels } from '../data/initialData';
+import { ProductCategoryDef, mergeCategories, categoryLabelFor } from '../data/categories';
 import { Product, ProductCategory } from '../types';
 import { ShoppingCart, Plus, Minus, Trash2, ArrowLeft, Check, RefreshCw, DollarSign, Phone, MessageCircle, MapPin, Clock, User, Download, Share, X } from 'lucide-react';
 
 const QUICK_CASH_AMOUNTS = [1000, 2000, 5000, 10000, 20000, 50000];
-
-const CATEGORY_ORDER: ProductCategory[] = ['pizzas', 'empanadas', 'bebidas', 'postres', 'promociones'];
 
 interface CartItem {
   productId: string;
@@ -47,6 +45,8 @@ export default function OnlineStore() {
   const [paymentReturnNotice, setPaymentReturnNotice] = useState<string | null>(readPaymentReturn);
   const [view, setView] = useState<View>(paymentReturnNotice ? 'account' : 'catalog');
   const [mercadoPagoEnabled, setMercadoPagoEnabled] = useState(false);
+  // Categorias de fabrica + las creadas en el sistema, en ese orden
+  const [categories, setCategories] = useState<ProductCategoryDef[]>(() => mergeCategories([]));
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<ProductCategory | null>(null);
 
@@ -137,6 +137,7 @@ export default function OnlineStore() {
       setProducts(available);
       setShopOpen(statusResult.data?.open === true);
       setMercadoPagoEnabled(statusResult.data?.mercadoPago === true);
+      setCategories(mergeCategories(statusResult.data?.categories));
       setLoading(false);
     });
 
@@ -145,17 +146,18 @@ export default function OnlineStore() {
 
   const productsByCategory = useMemo(() => {
     const groups = new Map<ProductCategory, Product[]>();
-    for (const category of CATEGORY_ORDER) groups.set(category, []);
+    for (const category of categories) groups.set(category.id, []);
     for (const product of products) {
       if (!groups.has(product.category)) groups.set(product.category, []);
       groups.get(product.category)!.push(product);
     }
     for (const list of groups.values()) list.sort((a, b) => a.name.localeCompare(b.name));
     return groups;
-  }, [products]);
+  }, [products, categories]);
 
+  // Solo las categorias con productos publicados (el Map conserva el orden de categories)
   const availableCategories = useMemo(
-    () => CATEGORY_ORDER.filter(cat => (productsByCategory.get(cat) || []).length > 0),
+    () => [...productsByCategory.keys()].filter(cat => (productsByCategory.get(cat) || []).length > 0),
     [productsByCategory]
   );
 
@@ -424,7 +426,7 @@ export default function OnlineStore() {
                         : 'bg-gray-800 text-gray-300 border border-gray-700 hover:bg-gray-700'
                     }`}
                   >
-                    {categoryLabels[category] || category}
+                    {categoryLabelFor(category, categories)}
                   </button>
                 ))}
               </div>
