@@ -1,27 +1,60 @@
 import { categoryLabels } from './initialData';
 
-// Categoria de producto. Las de fabrica estan en categoryLabels; las que crea el
-// usuario se guardan en app_settings.productCategories y se suman a esa lista.
+// Categoria de producto. Las de fabrica estan en categoryLabels. Lo que cambia el
+// usuario se guarda en app_settings.productCategories como una lista de entradas:
+//   - categoria nueva:               { id, label }
+//   - de fabrica renombrada:         { id: 'pizzas', label: 'Pizzas a la piedra' }
+//   - borrada (de fabrica o nueva):  { id, label, hidden: true }
 export interface ProductCategoryDef {
   id: string;
   label: string;
+  hidden?: boolean;
 }
 
 export const DEFAULT_CATEGORIES: ProductCategoryDef[] = Object.entries(categoryLabels)
   .map(([id, label]) => ({ id, label }));
 
-export function mergeCategories(custom: ProductCategoryDef[] | null | undefined): ProductCategoryDef[] {
-  const list = [...DEFAULT_CATEGORIES];
-  for (const cat of Array.isArray(custom) ? custom : []) {
-    if (cat && typeof cat.id === 'string' && typeof cat.label === 'string' && !list.some(c => c.id === cat.id)) {
-      list.push({ id: cat.id, label: cat.label });
+function isValidEntry(cat: unknown): cat is ProductCategoryDef {
+  const c = cat as ProductCategoryDef | null;
+  return Boolean(c && typeof c.id === 'string' && typeof c.label === 'string');
+}
+
+// Lista final de categorias visibles: las de fabrica (con su nombre cambiado si
+// corresponde) y despues las nuevas, sin las borradas.
+export function mergeCategories(entries: ProductCategoryDef[] | null | undefined): ProductCategoryDef[] {
+  const list: ProductCategoryDef[] = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!isValidEntry(entry)) continue;
+    const existing = list.find(c => c.id === entry.id);
+    if (existing) {
+      existing.label = entry.label;
+      existing.hidden = entry.hidden === true;
+    } else {
+      list.push({ id: entry.id, label: entry.label, hidden: entry.hidden === true });
     }
   }
-  return list;
+  return list.filter(c => !c.hidden).map(({ id, label }) => ({ id, label }));
+}
+
+// Guarda o reemplaza la entrada de una categoria dentro de la lista guardada
+export function upsertCategoryEntry(
+  entries: ProductCategoryDef[] | null | undefined,
+  entry: ProductCategoryDef,
+): ProductCategoryDef[] {
+  const list = (Array.isArray(entries) ? entries : []).filter(isValidEntry);
+  const idx = list.findIndex(c => c.id === entry.id);
+  if (idx === -1) return [...list, entry];
+  const next = [...list];
+  next[idx] = entry;
+  return next;
 }
 
 export function categoryLabelFor(id: string, categories: ProductCategoryDef[]): string {
   return categories.find(c => c.id === id)?.label ?? categoryLabels[id] ?? id;
+}
+
+export function cleanCategoryLabel(label: string): string {
+  return label.trim().replace(/\s+/g, ' ').slice(0, 40);
 }
 
 // "Sandwiches de Miga" -> "sandwiches-de-miga"

@@ -3,7 +3,7 @@ import { useSupabaseTable, useSupabaseValue } from '../hooks/useSupabaseTable';
 import { useAuth } from './AuthContext';
 import { Product, Order, Customer, Cadete, DailyReport, CashShift, CashShiftMovement, ExpenseCategory, CompletedOrder, AppState, RawMaterial, StockMovement, SubProduct, Extra } from '../types';
 import { initialProducts, initialExtras } from '../data/initialData';
-import { ProductCategoryDef, mergeCategories, categoryIdFromLabel } from '../data/categories';
+import { ProductCategoryDef, mergeCategories, categoryIdFromLabel, cleanCategoryLabel, upsertCategoryEntry } from '../data/categories';
 
 interface AppContextType extends AppState {
   // Products
@@ -62,6 +62,8 @@ interface AppContextType extends AppState {
   // Categorias de productos (de fabrica + creadas por el usuario)
   productCategories: ProductCategoryDef[];
   addProductCategory: (label: string) => { id?: string; error?: string };
+  renameProductCategory: (id: string, label: string) => { error?: string };
+  deleteProductCategory: (id: string) => { error?: string };
   bulkCategorizeExpenses: (rules: { category: ExpenseCategory; keywords: string[] }[]) => number;
 
   // Reports
@@ -94,16 +96,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [customCategories, setCustomCategories] = useSupabaseValue<ProductCategoryDef[]>('productCategories', [], session);
   const productCategories = useMemo(() => mergeCategories(customCategories), [customCategories]);
 
+  const labelTaken = useCallback((label: string, exceptId?: string) =>
+    productCategories.some(c => c.id !== exceptId && c.label.toLowerCase() === label.toLowerCase()),
+  [productCategories]);
+
   const addProductCategory = useCallback((label: string): { id?: string; error?: string } => {
-    const clean = label.trim().replace(/\s+/g, ' ').slice(0, 40);
+    const clean = cleanCategoryLabel(label);
     if (!clean) return { error: 'Escribi el nombre de la categoria' };
-    const id = categoryIdFromLabel(clean);
-    if (!id) return { error: 'El nombre tiene que tener letras o numeros' };
-    const taken = productCategories.some(c => c.id === id || c.label.toLowerCase() === clean.toLowerCase());
-    if (taken) return { error: 'Ya existe una categoria con ese nombre' };
-    setCustomCategories(prev => [...(Array.isArray(prev) ? prev : []), { id, label: clean }]);
+    const baseId = categoryIdFromLabel(clean);
+    if (!baseId) return { error: 'El nombre tiene que tener letras o numeros' };
+    if (labelTaken(clean)) return { error: 'Ya existe una categoria con ese nombre' };
+    // Si el id ya lo usa otra categoria visible (o un producto viejo), se le agrega un numero
+    let id = baseId;
+    for (let n = 2; productCategories.some(c => c.id === id) || products.some(p => p.category === id && !productCategories.some(c => c.id === id)); n++) {
+      id = `${baseId}-${n}`;
+    }
+    // Si era una categoria borrada, se vuelve a mostrar con el nombre nuevo
+    setCustomCategories(prev => upsertCategoryEntry(prev, { id, label: clean }));
     return { id };
-  }, [productCategories, setCustomCategories]);
+  }, [productCategories, products, labelTaken, setCustomCategories]);
+
+  const renameProductCategory = useCallback((id: string, label: string): { error?: string } => {
+    const clean = cleanCategoryLabel(label);
+    if (!clean) return { error: 'Escribi el nombre de la categoria' };
+    if (!productCategories.some(c => c.id === id)) return { error: 'La categoria no existe' };
+    if (labelTaken(clean, id)) return { error: 'Ya existe una categoria con ese nombre' };
+    // Solo cambia el nombre: los productos quedan en la misma categoria
+    setCustomCategories(prev => upsertCategoryEntry(prev, { id, label: clean }));
+    return {};
+  }, [productCategories, labelTaken, setCustomCategories]);
+
+  const deleteProductCategory = useCallback((id: string): { error?: string } => {
+    const category = productCategories.find(c => c.id === id);
+    if (!category) return { error: 'La categoria no existe' };
+    const inUse = products.filter(p => p.category === id).length;
+    if (inUse > 0) {
+      return { error: `Tiene ${inUse} producto(s). Pasalos a otra categoria antes de borrarla.` };
+    }
+    setCustomCategories(prev => upsertCategoryEntry(prev, { id, label: category.label, hidden: true }));
+    return {};
+  }, [productCategories, products, setCustomCategories]);
 
   const [rawMaterials, setRawMaterials, rawMaterialsLoading] = useSupabaseTable<RawMaterial>('raw_materials', [], session);
   const [stockMovements, setStockMovements, stockMovementsLoading] = useSupabaseTable<StockMovement>('stock_movements', [], session);
@@ -836,6 +868,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteSale,
     productCategories,
     addProductCategory,
+    renameProductCategory,
+    deleteProductCategory,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,
@@ -893,6 +927,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteSale,
     productCategories,
     addProductCategory,
+    renameProductCategory,
+    deleteProductCategory,
     bulkCategorizeExpenses,
     generateDailyReport,
     getDailyReport,

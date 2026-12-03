@@ -35,9 +35,9 @@ Deno.serve(async (req: Request) => {
     .eq('key', 'productCategories')
     .maybeSingle();
   const categories = Array.isArray(categoriesRow?.value)
-    ? (categoriesRow.value as { id?: unknown; label?: unknown }[])
+    ? (categoriesRow.value as { id?: unknown; label?: unknown; hidden?: unknown }[])
       .filter(c => typeof c?.id === 'string' && typeof c?.label === 'string')
-      .map(c => ({ id: c.id as string, label: (c.label as string).slice(0, 40) }))
+      .map(c => ({ id: c.id as string, label: (c.label as string).slice(0, 40), hidden: c.hidden === true }))
     : [];
 
   return new Response(JSON.stringify({ open, mercadoPago, categories }), {

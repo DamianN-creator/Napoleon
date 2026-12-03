@@ -23,18 +23,26 @@ import {
 } from 'lucide-react';
 
 export default function Products() {
-  const { products, addProduct, updateProduct, deleteProduct, rawMaterials, subProducts, productCategories, addProductCategory } = useApp();
+  const {
+    products, addProduct, updateProduct, deleteProduct, rawMaterials, subProducts,
+    productCategories, addProductCategory, renameProductCategory, deleteProductCategory,
+  } = useApp();
   const labelFor = (id: string) => categoryLabelFor(id, productCategories);
 
-  // Nueva categoria
+  // Administrar categorias: crear, renombrar y borrar
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [editingCategoryName, setEditingCategoryName] = useState('');
+  const [confirmDeleteCategoryId, setConfirmDeleteCategoryId] = useState<string | null>(null);
 
   const closeCategoryModal = () => {
     setShowCategoryModal(false);
     setNewCategoryName('');
     setCategoryError(null);
+    setEditingCategoryId(null);
+    setConfirmDeleteCategoryId(null);
   };
 
   const handleCreateCategory = () => {
@@ -43,8 +51,36 @@ export default function Products() {
       setCategoryError(result.error);
       return;
     }
-    closeCategoryModal();
+    setNewCategoryName('');
+    setCategoryError(null);
   };
+
+  const startRenameCategory = (id: string) => {
+    setEditingCategoryId(id);
+    setEditingCategoryName(labelFor(id));
+    setConfirmDeleteCategoryId(null);
+    setCategoryError(null);
+  };
+
+  const handleRenameCategory = () => {
+    if (!editingCategoryId) return;
+    const result = renameProductCategory(editingCategoryId, editingCategoryName);
+    if (result.error) {
+      setCategoryError(result.error);
+      return;
+    }
+    setEditingCategoryId(null);
+    setCategoryError(null);
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    const result = deleteProductCategory(id);
+    setConfirmDeleteCategoryId(null);
+    setCategoryError(result.error ?? null);
+    if (!result.error && selectedCategory === id) setSelectedCategory('all');
+  };
+
+  const productCountByCategory = (id: string) => products.filter(p => p.category === id).length;
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'all'>('all');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -255,7 +291,7 @@ export default function Products() {
               className="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2"
             >
               <FolderPlus className="w-5 h-5" />
-              Nueva Categoria
+              Categorias
             </button>
             <button
               onClick={() => setShowAddModal(true)}
@@ -774,45 +810,120 @@ export default function Products() {
 
       {showCategoryModal && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4" onClick={closeCategoryModal}>
-          <div className="bg-gray-800 rounded-xl border border-gray-700 max-w-sm w-full p-6 space-y-4" onClick={e => e.stopPropagation()}>
+          <div className="bg-gray-800 rounded-xl border border-gray-700 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <FolderPlus className="w-5 h-5 text-teal-400" />
-                Nueva Categoria
+                Categorias
               </h2>
               <button onClick={closeCategoryModal} className="text-gray-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Nueva categoria */}
             <div>
-              <label className="text-gray-400 text-sm">Nombre</label>
-              <input
-                type="text"
-                autoFocus
-                value={newCategoryName}
-                maxLength={40}
-                onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); }}
-                onKeyDown={e => { if (e.key === 'Enter') handleCreateCategory(); }}
-                placeholder="Ej: Sandwiches"
-                className="w-full bg-gray-700 text-white px-4 py-2 rounded-lg border border-gray-600 focus:border-teal-500 focus:outline-none mt-1"
-              />
-              {categoryError && <p className="text-red-400 text-sm mt-2">{categoryError}</p>}
-              <p className="text-gray-500 text-xs mt-2">
-                Despues elegila al crear o editar un producto. En la tienda online aparece cuando tenga productos publicados.
-              </p>
+              <label className="text-gray-400 text-sm">Nueva categoria</label>
+              <div className="flex gap-2 mt-1">
+                <input
+                  type="text"
+                  autoFocus
+                  value={newCategoryName}
+                  maxLength={40}
+                  onChange={e => { setNewCategoryName(e.target.value); setCategoryError(null); }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleCreateCategory(); }}
+                  placeholder="Ej: Sandwiches"
+                  className="flex-1 min-w-0 bg-gray-700 text-white px-4 py-2 rounded-lg border border-gray-600 focus:border-teal-500 focus:outline-none"
+                />
+                <button
+                  onClick={handleCreateCategory}
+                  disabled={!newCategoryName.trim()}
+                  className="shrink-0 px-4 py-2 bg-teal-500 hover:bg-teal-600 text-white font-medium rounded-lg disabled:bg-gray-600 disabled:text-gray-400 flex items-center gap-1"
+                >
+                  <Plus className="w-4 h-4" />
+                  Crear
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <button onClick={closeCategoryModal} className="flex-1 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg">
-                Cancelar
-              </button>
-              <button
-                onClick={handleCreateCategory}
-                disabled={!newCategoryName.trim()}
-                className="flex-1 py-2 bg-teal-500 hover:bg-teal-600 text-white font-medium rounded-lg disabled:bg-gray-600 disabled:text-gray-400"
-              >
-                Crear
-              </button>
+
+            {categoryError && <p className="text-red-400 text-sm">{categoryError}</p>}
+
+            {/* Categorias existentes */}
+            <div className="space-y-2">
+              {productCategories.map(cat => {
+                const count = productCountByCategory(cat.id);
+                const isEditing = editingCategoryId === cat.id;
+                const isConfirmingDelete = confirmDeleteCategoryId === cat.id;
+                return (
+                  <div key={cat.id} className="bg-gray-750 border border-gray-700 rounded-lg p-3">
+                    {isEditing ? (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingCategoryName}
+                          maxLength={40}
+                          onChange={e => { setEditingCategoryName(e.target.value); setCategoryError(null); }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') handleRenameCategory();
+                            if (e.key === 'Escape') setEditingCategoryId(null);
+                          }}
+                          className="flex-1 min-w-0 bg-gray-700 text-white px-3 py-1.5 rounded-lg border border-gray-600 focus:border-teal-500 focus:outline-none"
+                        />
+                        <button onClick={handleRenameCategory} className="shrink-0 p-2 bg-teal-500 hover:bg-teal-600 text-white rounded-lg" title="Guardar">
+                          <Save className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => setEditingCategoryId(null)} className="shrink-0 p-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg" title="Cancelar">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : isConfirmingDelete ? (
+                      <div className="space-y-2">
+                        <p className="text-sm text-gray-200">Borrar la categoria <span className="font-bold">{cat.label}</span>?</p>
+                        <div className="flex gap-2">
+                          <button onClick={() => setConfirmDeleteCategoryId(null)} className="flex-1 py-1.5 bg-gray-600 hover:bg-gray-500 text-white rounded-lg text-sm">
+                            Cancelar
+                          </button>
+                          <button onClick={() => handleDeleteCategory(cat.id)} className="flex-1 py-1.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg text-sm">
+                            Borrar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-white font-medium truncate">{cat.label}</p>
+                          <p className="text-gray-500 text-xs">{count} producto(s)</p>
+                        </div>
+                        <button onClick={() => startRenameCategory(cat.id)} className="p-2 text-gray-400 hover:text-white" title="Cambiar nombre">
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (count > 0) {
+                              setCategoryError(`"${cat.label}" tiene ${count} producto(s). Pasalos a otra categoria antes de borrarla.`);
+                              return;
+                            }
+                            setCategoryError(null);
+                            setEditingCategoryId(null);
+                            setConfirmDeleteCategoryId(cat.id);
+                          }}
+                          className={`p-2 ${count > 0 ? 'text-gray-600 cursor-not-allowed' : 'text-gray-400 hover:text-red-400'}`}
+                          title={count > 0 ? 'Tiene productos: no se puede borrar' : 'Borrar categoria'}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+
+            <p className="text-gray-500 text-xs">
+              Cambiar el nombre no mueve los productos. Solo se puede borrar una categoria sin productos.
+              En la tienda online una categoria aparece cuando tiene productos publicados.
+            </p>
           </div>
         </div>
       )}
