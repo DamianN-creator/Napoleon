@@ -155,7 +155,8 @@ export default function ResultsReport() {
   }, [cashShifts, orders, completedOrders]);
 
   const filteredResults = useMemo(() => {
-    let result = shiftResults;
+    // Los turnos sin ventas ni gastos (cajas de prueba o abiertas sin uso) no aportan nada al informe
+    let result = shiftResults.filter(r => r.ventas !== 0 || r.egresos !== 0);
     if (dateFrom) result = result.filter(r => r.date >= dateFrom);
     if (dateTo) result = result.filter(r => r.date <= dateTo);
     return result.sort((a, b) => b.date.localeCompare(a.date));
