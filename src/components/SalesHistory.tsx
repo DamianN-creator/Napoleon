@@ -1051,7 +1051,21 @@ export default function SalesHistory() {
                     <p className="text-gray-400 text-xs">Hora</p>
                     <p className="text-white">{formatTime(showOrderDetail.createdAt)}</p>
                   </div>
+                  <div className="bg-gray-750 rounded-lg p-3">
+                    <p className="text-gray-400 text-xs">Metodo de pago</p>
+                    <p className="text-white">{paymentMethodLabels[showOrderDetail.paymentMethod] ?? showOrderDetail.paymentMethod}</p>
+                  </div>
+                  <div className="bg-gray-750 rounded-lg p-3">
+                    <p className="text-gray-400 text-xs">Tipo de pedido</p>
+                    <p className="text-white">{orderTypeLabels[showOrderDetail.orderType] ?? showOrderDetail.orderType}</p>
+                  </div>
                 </div>
+                {showOrderDetail.paymentMethod === 'efectivo' && 'cashAmount' in showOrderDetail && showOrderDetail.cashAmount ? (
+                  <p className="text-gray-400 text-sm -mt-2">
+                    Pago con ${showOrderDetail.cashAmount.toLocaleString()}
+                    {showOrderDetail.changeAmount ? ` - vuelto $${showOrderDetail.changeAmount.toLocaleString()}` : ''}
+                  </p>
+                ) : null}
 
                 <div className="bg-gray-750 rounded-lg p-3">
                   <p className="text-gray-400 text-xs">Cliente</p>

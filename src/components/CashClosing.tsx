@@ -237,8 +237,8 @@ export default function CashClosing() {
       `Efectivo: $${sessionStats.cashSales.toLocaleString()}`,
       `Tarjeta: $${sessionStats.cardSales.toLocaleString()}`,
       `Transferencia: $${sessionStats.transferSales.toLocaleString()}`,
-      `QR: ${sessionStats.qrSales.toLocaleString()}`,
-      `Mercado Pago (online): ${sessionStats.mercadopagoSales.toLocaleString()}`,
+      `QR: $${sessionStats.qrSales.toLocaleString()}`,
+      `Mercado Pago (online): $${sessionStats.mercadopagoSales.toLocaleString()}`,
     ];
     if (activeShift.arqueo) {
       lines.push('', 'ARQUEO', '-------------------',
