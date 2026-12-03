@@ -21,14 +21,32 @@ interface CartItem {
 
 type View = 'catalog' | 'cart' | 'checkout' | 'confirmation' | 'account';
 type OrderType = 'delivery' | 'retiro';
-type PaymentMethod = 'efectivo' | 'transferencia';
+type PaymentMethod = 'efectivo' | 'mercadopago';
+
+// Al volver de Mercado Pago la tienda recibe ?pago=aprobado|rechazado|pendiente
+const PAYMENT_RETURN_NOTICES: Record<string, string> = {
+  aprobado: 'Pago aprobado. En unos segundos tu pedido aparece aca y pasa a la cocina.',
+  pendiente: 'Tu pago se esta procesando. Te mostramos el pedido apenas se confirme.',
+  rechazado: 'El pago no se pudo completar. Podes intentar de nuevo con "Pagar" o elegir otro medio de pago.',
+};
+
+function readPaymentReturn(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const result = params.get('pago');
+  if (!result) return null;
+  // Limpia la URL para que al recargar no se repita el aviso
+  window.history.replaceState(null, '', window.location.pathname);
+  return PAYMENT_RETURN_NOTICES[result] ?? null;
+}
 
 export default function OnlineStore() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [shopOpen, setShopOpen] = useState(true);
-  const [view, setView] = useState<View>('catalog');
+  const [paymentReturnNotice, setPaymentReturnNotice] = useState<string | null>(readPaymentReturn);
+  const [view, setView] = useState<View>(paymentReturnNotice ? 'account' : 'catalog');
+  const [mercadoPagoEnabled, setMercadoPagoEnabled] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<ProductCategory | null>(null);
 
@@ -36,8 +54,7 @@ export default function OnlineStore() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [orderType, setOrderType] = useState<OrderType>('delivery');
-  // Temporalmente solo se acepta efectivo; transferencia y tarjeta se vuelven a habilitar mas adelante
-  const paymentMethod: PaymentMethod = 'efectivo';
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
   const [cashInput, setCashInput] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -68,6 +85,11 @@ export default function OnlineStore() {
   }, [account.profile]);
 
   const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
+
+  // El aviso de vuelta de Mercado Pago se muestra solo hasta salir de Mi cuenta
+  useEffect(() => {
+    if (view !== 'account') setPaymentReturnNotice(null);
+  }, [view]);
 
   // Arma el carrito con los productos de un pedido anterior, a los precios de hoy
   const repeatOrder = (order: MyOrder) => {
@@ -114,6 +136,7 @@ export default function OnlineStore() {
         .filter(p => p && p.available !== false && p.publishedOnline === true && typeof p.price === 'number');
       setProducts(available);
       setShopOpen(statusResult.data?.open === true);
+      setMercadoPagoEnabled(statusResult.data?.mercadoPago === true);
       setLoading(false);
     });
 
@@ -168,7 +191,9 @@ export default function OnlineStore() {
 
   const canCheckout = Boolean(customerName.trim() && customerPhone.trim() &&
     (orderType === 'retiro' || customerAddress.trim()) && cart.length > 0 &&
-    (paymentMethod !== 'efectivo' || (cashInput && Number(cashInput) >= total)));
+    (paymentMethod === 'efectivo'
+      ? Boolean(cashInput && Number(cashInput) >= total)
+      : mercadoPagoEnabled && Boolean(account.session)));
 
   const submitOrder = async () => {
     if (!canCheckout) return;
@@ -190,10 +215,15 @@ export default function OnlineStore() {
       },
     });
 
-    setSubmitting(false);
-
     if (error || !data || data.error) {
-      setSubmitError(data?.error || 'No pudimos confirmar tu pedido. Intenta de nuevo.');
+      setSubmitting(false);
+      let message = data?.error as string | undefined;
+      // Los errores de la funcion (4xx/5xx) vienen dentro de error.context
+      if (!message && error && 'context' in error) {
+        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+        message = body?.error;
+      }
+      setSubmitError(message || 'No pudimos confirmar tu pedido. Intenta de nuevo.');
       return;
     }
 
@@ -208,6 +238,14 @@ export default function OnlineStore() {
       });
     }
 
+    // Mercado Pago: el pedido entra a la cocina recien cuando se aprueba el pago
+    if (paymentMethod === 'mercadopago' && typeof data.checkoutUrl === 'string') {
+      setCart([]);
+      window.location.assign(data.checkoutUrl);
+      return;
+    }
+
+    setSubmitting(false);
     setConfirmedOrderNumber(data.orderNumber);
     setConfirmedChangeAmount(typeof data.changeAmount === 'number' ? data.changeAmount : null);
     setCart([]);
@@ -363,6 +401,9 @@ export default function OnlineStore() {
         {!mustCompleteProfile && view === 'account' && (
           <div className="max-w-md mx-auto">
             {repeatNotice && <p className="text-yellow-400 text-sm mb-3">{repeatNotice}</p>}
+            {paymentReturnNotice && (
+              <p className="bg-gray-800 border border-yellow-500/40 text-yellow-300 text-sm rounded-lg p-3 mb-3">{paymentReturnNotice}</p>
+            )}
             <AccountView account={account} onRepeat={repeatOrder} />
           </div>
         )}
@@ -562,12 +603,48 @@ export default function OnlineStore() {
 
             <div>
               <label className="text-gray-400 text-sm block mb-1">Pago</label>
-              <div className="py-3 px-4 rounded-lg font-medium bg-yellow-500 text-gray-900 text-center">
-                Efectivo
-              </div>
-              <p className="text-gray-500 text-xs mt-2">
-                Por el momento solo aceptamos efectivo. El pago se confirma al recibir o retirar tu pedido.
-              </p>
+              {mercadoPagoEnabled ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { id: 'efectivo', label: 'Efectivo' },
+                    { id: 'mercadopago', label: 'Tarjeta / Mercado Pago' },
+                  ] as { id: PaymentMethod; label: string }[]).map(option => (
+                    <button
+                      key={option.id}
+                      onClick={() => setPaymentMethod(option.id)}
+                      className={`py-3 px-3 rounded-lg font-medium text-sm transition-colors ${
+                        paymentMethod === option.id
+                          ? 'bg-yellow-500 text-gray-900'
+                          : 'bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-3 px-4 rounded-lg font-medium bg-yellow-500 text-gray-900 text-center">
+                  Efectivo
+                </div>
+              )}
+              {paymentMethod === 'efectivo' ? (
+                <p className="text-gray-500 text-xs mt-2">
+                  Pagas en efectivo al recibir o retirar tu pedido.
+                </p>
+              ) : account.session ? (
+                <p className="text-gray-500 text-xs mt-2">
+                  Pagas con tarjeta de credito, debito o dinero en cuenta de Mercado Pago, en un pago.
+                  Te llevamos a Mercado Pago y tu pedido pasa a la cocina apenas se aprueba el pago.
+                  Tenes 30 minutos para completarlo.
+                </p>
+              ) : (
+                <div className="mt-2 bg-gray-800 border border-yellow-500/40 rounded-lg p-3 text-sm">
+                  <p className="text-gray-300">Para pagar con tarjeta tenes que ingresar a tu cuenta.</p>
+                  <button onClick={openAccount} className="text-yellow-400 font-medium mt-1 hover:underline">
+                    Ingresar o crear cuenta
+                  </button>
+                </div>
+              )}
             </div>
 
             {paymentMethod === 'efectivo' && (
@@ -652,7 +729,7 @@ export default function OnlineStore() {
               }`}
             >
               {submitting ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
-              Confirmar pedido
+              {paymentMethod === 'mercadopago' ? 'Ir a pagar' : 'Confirmar pedido'}
             </button>
           </div>
         )}

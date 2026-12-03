@@ -319,6 +319,7 @@ export const paymentMethodLabels: Record<string, string> = {
   transferencia: 'Transferencia',
   tarjeta: 'Tarjeta',
   qr: 'QR',
+  mercadopago: 'Mercado Pago (pagado online)',
 };
 
 export const categoryLabels: Record<string, string> = {

@@ -460,6 +460,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const cardSales = deliveredOrders.filter(o => o.paymentMethod === 'tarjeta').reduce((sum, o) => sum + o.total, 0);
     const transferSales = deliveredOrders.filter(o => o.paymentMethod === 'transferencia').reduce((sum, o) => sum + o.total, 0);
     const qrSales = deliveredOrders.filter(o => o.paymentMethod === 'qr').reduce((sum, o) => sum + o.total, 0);
+    const mercadopagoSales = deliveredOrders.filter(o => o.paymentMethod === 'mercadopago').reduce((sum, o) => sum + o.total, 0);
     const averageTicket = orderCount > 0 ? totalSales / orderCount : 0;
 
     const productSales: Record<string, { productId: string; productName: string; quantity: number; total: number }> = {};
@@ -481,6 +482,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cardSales,
       transferSales,
       qrSales,
+      mercadopagoSales,
       deliveredCount: deliveredOrders.length,
       cancelledCount: cancelledOrders.length,
       averageTicket,
@@ -505,6 +507,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         items: o.items,
         total: o.total,
         paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        mpPaymentId: o.mpPaymentId,
+        paidAt: o.paidAt,
+        refundedAt: o.refundedAt,
+        mpRefundId: o.mpRefundId,
         status: o.status,
         statusHistory: o.statusHistory,
         estimatedTime: o.estimatedTime,
@@ -611,6 +618,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tarjeta: 'cardSales',
           transferencia: 'transferSales',
           qr: 'qrSales',
+          mercadopago: 'mercadopagoSales',
         } as const;
         const methodKey = byMethod[archived.paymentMethod];
         const totalSales = Math.max(0, ss.totalSales - archived.total);
@@ -633,7 +641,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             orderCount,
             deliveredCount: Math.max(0, ss.deliveredCount - 1),
             averageTicket: orderCount > 0 ? totalSales / orderCount : 0,
-            ...(methodKey ? { [methodKey]: Math.max(0, ss[methodKey] - archived.total) } : {}),
+            ...(methodKey ? { [methodKey]: Math.max(0, (ss[methodKey] ?? 0) - archived.total) } : {}),
             topProducts,
           },
         };
@@ -704,6 +712,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const cardSales = shiftOrders.filter(o => o.paymentMethod === 'tarjeta').reduce((sum, o) => sum + o.total, 0);
     const transferSales = shiftOrders.filter(o => o.paymentMethod === 'transferencia').reduce((sum, o) => sum + o.total, 0);
     const qrSales = shiftOrders.filter(o => o.paymentMethod === 'qr').reduce((sum, o) => sum + o.total, 0);
+    const mercadopagoSales = shiftOrders.filter(o => o.paymentMethod === 'mercadopago').reduce((sum, o) => sum + o.total, 0);
 
     const productSales: Record<string, { productId: string; productName: string; quantity: number; total: number }> = {};
     shiftOrders.forEach(order => {
@@ -738,6 +747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cardSales,
       transferSales,
       qrSales,
+      mercadopagoSales,
       cancelledOrders,
       averageTicket,
       topProducts,

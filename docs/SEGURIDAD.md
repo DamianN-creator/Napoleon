@@ -12,7 +12,25 @@
 | Base de datos | Restricciones de largo/formato en los datos del perfil. |
 | Navegador | Encabezados de seguridad en `vercel.json`: HTTPS obligatorio (HSTS), CSP (solo se conecta a nuestro Supabase), prohibido mostrar el sitio dentro de un iframe ajeno (clickjacking), sin acceso a camara/micro/ubicacion. |
 
-## Pagos con tarjeta (cuando se habiliten)
+## Pagos con Mercado Pago (implementado: Checkout Pro)
+
+Como funciona:
+- La tienda ofrece "Tarjeta / Mercado Pago" solo si el secreto `MP_ACCESS_TOKEN` esta cargado y el cliente ingreso a su cuenta. Un solo pago (sin cuotas), sin Rapipago/Pago Facil.
+- `create-online-order` calcula el total en el servidor, guarda el pedido en `online_payments` (no en `orders`) y crea la preferencia de pago (vence a los 30 minutos).
+- `mercadopago-webhook` recibe el aviso, consulta el pago a la API de Mercado Pago y, si esta aprobado y cubre el total, crea el pedido en `orders` (recien ahi lo ve la cocina). Es idempotente.
+- `mercadopago-refund`: reembolso total, solo superadmin, desde el detalle del pedido en Historial de ventas.
+- Las ventas por Mercado Pago se muestran aparte en cierre de caja, historial e informe (no entran al efectivo del arqueo).
+
+Puesta en marcha (los secretos los carga el dueno, nunca por chat ni en el repositorio):
+```
+npx supabase secrets set MP_ACCESS_TOKEN=<access token de prueba o produccion>
+npx supabase secrets set MP_WEBHOOK_SECRET=<clave secreta de Webhooks del panel de Mercado Pago>
+```
+En el panel de Mercado Pago Developers > tu aplicacion > Webhooks: URL
+`https://kumjakbtxykqhyoosrpa.supabase.co/functions/v1/mercadopago-webhook`, evento "Pagos".
+Opcionales: `STORE_URL` (por defecto la tienda publicada) y `SUPERADMIN_EMAIL`.
+
+## Pagos con tarjeta: reglas de seguridad
 
 **Regla principal: los datos de la tarjeta nunca pasan por nuestro sistema.** Ni por el navegador de nuestra pagina, ni por Supabase, ni por la base de datos. Asi no hace falta certificar PCI DSS completo (quedamos en el nivel mas simple, SAQ A).
 

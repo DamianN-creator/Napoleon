@@ -26,7 +26,8 @@ const PICKUP_STEPS: Step[] = [
 ];
 
 export function isActiveOrder(order: MyOrder) {
-  return order.status !== 'rendido' && order.status !== 'cancelado';
+  // 'pago_pendiente' cuenta como activo para refrescar seguido y mostrar el pedido apenas se paga
+  return order.status !== 'rendido' && order.status !== 'cancelado' && order.status !== 'pago_vencido';
 }
 
 function formatTime(iso: string) {

@@ -25,7 +25,10 @@ Deno.serve(async (req: Request) => {
 
   const open = await isShopOpen();
 
-  return new Response(JSON.stringify({ open }), {
+  // La tienda ofrece pagar con Mercado Pago solo si la clave esta cargada en el servidor
+  const mercadoPago = Boolean(Deno.env.get("MP_ACCESS_TOKEN"));
+
+  return new Response(JSON.stringify({ open, mercadoPago }), {
     status: 200,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 import { Order, CompletedOrder, OrderType, PaymentMethod } from '../types';
 import { orderStatusColors, orderTypeLabels, paymentMethodLabels } from '../data/initialData';
 import { HistoryOrder, OrderEditForm, buildShiftWindowMap, getActiveShiftWindow, getOrderShiftDate as getOrderShiftDateFor, applyOrderEdit } from '../utils/orderHistory';
@@ -44,6 +45,9 @@ const WEEKDAY_BAR_WIDTH = 28;
 export default function SalesHistory() {
   const { orders, completedOrders, cashShifts, updateOrder, updateCompletedOrder, deleteSale } = useApp();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmRefund, setConfirmRefund] = useState(false);
+  const [refunding, setRefunding] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
   const { isSuperAdmin } = useAuth();
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
@@ -66,6 +70,8 @@ export default function SalesHistory() {
     setShowOrderDetail(null);
     setEditForm(null);
     setConfirmDelete(false);
+    setConfirmRefund(false);
+    setRefundError(null);
   }, []);
 
   const handleDeleteSale = useCallback(() => {
@@ -73,6 +79,41 @@ export default function SalesHistory() {
     deleteSale(showOrderDetail.id);
     closeOrderDetail();
   }, [showOrderDetail, deleteSale, closeOrderDetail]);
+
+  // Devuelve el dinero de un pedido pagado con Mercado Pago (lo hace el servidor)
+  const handleRefund = useCallback(async () => {
+    if (!showOrderDetail) return;
+    setRefunding(true);
+    setRefundError(null);
+    const { data, error } = await supabase.functions.invoke('mercadopago-refund', {
+      body: { orderId: showOrderDetail.id },
+    });
+    setRefunding(false);
+    if (error || !data?.ok) {
+      let message = data?.error as string | undefined;
+      if (!message && error && 'context' in error) {
+        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+        message = body?.error;
+      }
+      setRefundError(message || 'No se pudo hacer el reembolso. Intenta de nuevo.');
+      return;
+    }
+    const refund = {
+      paymentStatus: 'reembolsado' as const,
+      refundedAt: data.refundedAt as string,
+      mpRefundId: data.mpRefundId as string,
+    };
+    if ('shiftId' in showOrderDetail) {
+      const updated: CompletedOrder = { ...showOrderDetail, ...refund };
+      updateCompletedOrder(updated);
+      setShowOrderDetail(updated);
+    } else {
+      const updated: Order = { ...showOrderDetail, ...refund };
+      updateOrder(updated);
+      setShowOrderDetail(updated);
+    }
+    setConfirmRefund(false);
+  }, [showOrderDetail, updateOrder, updateCompletedOrder]);
 
   const startEditOrder = useCallback((order: HistoryOrder) => {
     const d = new Date(order.createdAt);
@@ -194,6 +235,7 @@ export default function SalesHistory() {
       cardTotal: delivered.filter(o => o.paymentMethod === 'tarjeta').reduce((sum, o) => sum + o.total, 0),
       transferTotal: delivered.filter(o => o.paymentMethod === 'transferencia').reduce((sum, o) => sum + o.total, 0),
       qrTotal: delivered.filter(o => o.paymentMethod === 'qr').reduce((sum, o) => sum + o.total, 0),
+      mercadopagoTotal: delivered.filter(o => o.paymentMethod === 'mercadopago').reduce((sum, o) => sum + o.total, 0),
     };
   }, [filteredOrders]);
 
@@ -439,6 +481,18 @@ export default function SalesHistory() {
                 />
               </div>
             </div>
+            {stats.mercadopagoTotal > 0 && (
+              <div className="bg-gray-750 rounded-lg p-3">
+                <p className="text-gray-400 text-sm">Mercado Pago (online)</p>
+                <p className="text-sky-400 font-bold text-lg">${stats.mercadopagoTotal.toLocaleString()}</p>
+                <div className="w-full bg-gray-600 rounded-full h-2 mt-2">
+                  <div
+                    className="bg-sky-500 h-2 rounded-full"
+                    style={{ width: `${stats.totalSales > 0 ? (stats.mercadopagoTotal / stats.totalSales) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -634,6 +688,7 @@ export default function SalesHistory() {
                 <option value="tarjeta">Tarjeta</option>
                 <option value="transferencia">Transferencia</option>
                 <option value="qr">QR</option>
+                <option value="mercadopago">Mercado Pago (online)</option>
               </select>
             </div>
             <div>
@@ -814,6 +869,55 @@ export default function SalesHistory() {
                     Borrar definitivamente
                   </button>
                 </div>
+              </div>
+            )}
+
+            {showOrderDetail.paymentMethod === 'mercadopago' && !editForm && (
+              <div className="m-6 mb-0 bg-sky-500/10 border border-sky-500/40 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sky-300 font-bold">
+                      {showOrderDetail.paymentStatus === 'reembolsado' ? 'Pago reembolsado' : 'Pagado con Mercado Pago'}
+                    </p>
+                    <p className="text-gray-400 text-xs">
+                      {showOrderDetail.mpPaymentId ? `Operacion ${showOrderDetail.mpPaymentId}` : 'Sin numero de operacion'}
+                      {showOrderDetail.refundedAt ? ` - reembolsado el ${new Date(showOrderDetail.refundedAt).toLocaleString('es-AR')}` : ''}
+                    </p>
+                  </div>
+                  {isSuperAdmin && showOrderDetail.paymentStatus !== 'reembolsado' && showOrderDetail.mpPaymentId && !confirmRefund && (
+                    <button
+                      onClick={() => { setConfirmRefund(true); setRefundError(null); }}
+                      className="shrink-0 px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg"
+                    >
+                      Reembolsar
+                    </button>
+                  )}
+                </div>
+                {confirmRefund && isSuperAdmin && (
+                  <div className="space-y-3">
+                    <p className="text-gray-300 text-sm">
+                      Se le devuelven ${showOrderDetail.total.toLocaleString()} al cliente por Mercado Pago.
+                      No se puede deshacer. El pedido no se borra: si corresponde, cancelalo o borralo aparte.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setConfirmRefund(false)}
+                        disabled={refunding}
+                        className="flex-1 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg disabled:opacity-50"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        onClick={handleRefund}
+                        disabled={refunding}
+                        className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg disabled:opacity-50"
+                      >
+                        {refunding ? 'Reembolsando...' : 'Confirmar reembolso'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {refundError && <p className="text-red-400 text-sm">{refundError}</p>}
               </div>
             )}
 

@@ -710,7 +710,7 @@ export default function OrderEntry() {
                 <div>
                   <label className="block text-gray-400 text-sm mb-2">Metodo de Pago</label>
                   <div className="grid grid-cols-2 gap-2">
-                    {(Object.keys(paymentMethodLabels) as PaymentMethod[]).map(method => (
+                    {(Object.keys(paymentMethodLabels) as PaymentMethod[]).filter(method => method !== 'mercadopago').map(method => (
                       <button
                         key={method}
                         onClick={() => setPaymentMethod(method)}

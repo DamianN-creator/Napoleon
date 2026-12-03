@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, ClipboardList, LogOut, Mail, RefreshCw, RotateCcw, ShieldCheck, User } from 'lucide-react';
+import { Check, ChevronDown, ClipboardList, CreditCard, LogOut, Mail, RefreshCw, RotateCcw, ShieldCheck, User } from 'lucide-react';
 import OrderTracker, { isActiveOrder } from './OrderTracker';
 import {
   LIMITS,
@@ -285,6 +285,8 @@ const STATUS_LABELS: Record<string, { label: string; className: string }> = {
   enviado: { label: 'En camino', className: 'bg-purple-500/20 text-purple-300' },
   rendido: { label: 'Entregado', className: 'bg-green-500/20 text-green-300' },
   cancelado: { label: 'Cancelado', className: 'bg-red-500/20 text-red-300' },
+  pago_pendiente: { label: 'Falta pagar', className: 'bg-yellow-500/20 text-yellow-300' },
+  pago_vencido: { label: 'Pago no completado', className: 'bg-gray-700 text-gray-300' },
 };
 
 function statusFor(order: MyOrder) {
@@ -328,12 +330,13 @@ function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat:
       {orders.map(order => {
         const status = statusFor(order);
         const active = isActiveOrder(order);
-        const open = active || expanded === order.id;
+        const unpaid = order.status === 'pago_pendiente' || order.status === 'pago_vencido';
+        const open = !unpaid && (active || expanded === order.id);
         return (
           <div key={order.id} className={`bg-gray-800 border rounded-xl p-4 space-y-3 ${active ? 'border-yellow-500/60' : 'border-gray-700'}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-white font-bold">Pedido #{order.orderNumber}</p>
+                <p className="text-white font-bold">{order.orderNumber != null ? `Pedido #${order.orderNumber}` : 'Pedido sin pagar'}</p>
                 <p className="text-gray-400 text-xs">
                   {new Date(order.createdAt).toLocaleString('es-AR', { dateStyle: 'medium', timeStyle: 'short' })}
                   {' · '}{order.orderType === 'retiro' ? 'Retiro en local' : 'Delivery'}
@@ -341,7 +344,28 @@ function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat:
               </div>
               <span className={`shrink-0 text-xs font-medium px-2 py-1 rounded-full ${status.className}`}>{status.label}</span>
             </div>
-            {open ? (
+            {order.status === 'pago_pendiente' && (
+              <div className="bg-yellow-500/10 border border-yellow-500/40 rounded-lg p-3 space-y-2 text-sm">
+                <p className="text-gray-300">
+                  {order.paymentStatus === 'rejected'
+                    ? 'El pago fue rechazado. Podes intentar de nuevo con otra tarjeta.'
+                    : 'Tu pedido todavia no esta pago. Entra a la cocina apenas se apruebe el pago.'}
+                </p>
+                {order.paymentUrl && (
+                  <a href={order.paymentUrl}
+                    className="inline-flex items-center gap-1 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold px-4 py-2 rounded-lg">
+                    <CreditCard className="w-4 h-4" />
+                    Pagar
+                  </a>
+                )}
+              </div>
+            )}
+            {order.status === 'pago_vencido' && (
+              <p className="text-gray-400 text-sm">
+                El tiempo para pagar este pedido se vencio y no se cobro nada. Si lo queres igual, usa "Repetir pedido".
+              </p>
+            )}
+            {unpaid ? null : open ? (
               <div className="pt-1">
                 <OrderTracker order={order} />
                 {!active && (
@@ -365,7 +389,14 @@ function OrdersList({ account, onRepeat }: { account: CustomerAccount; onRepeat:
               ))}
             </ul>
             <div className="flex items-center justify-between border-t border-gray-700 pt-3">
-              <span className="text-white font-bold">${order.total.toLocaleString()}</span>
+              <div>
+                <span className="text-white font-bold">${order.total.toLocaleString()}</span>
+                {order.paymentMethod === 'mercadopago' && !unpaid && (
+                  <p className={`text-xs ${order.paymentStatus === 'reembolsado' ? 'text-sky-300' : 'text-green-400'}`}>
+                    {order.paymentStatus === 'reembolsado' ? 'Pago reembolsado' : 'Pagado con Mercado Pago'}
+                  </p>
+                )}
+              </div>
               <button onClick={() => onRepeat(order)}
                 className="flex items-center gap-1 text-sm font-medium text-yellow-400 hover:text-yellow-300">
                 <RotateCcw className="w-4 h-4" />

@@ -20,7 +20,8 @@ export interface MyOrderItem {
 
 export interface MyOrder {
   id: string;
-  orderNumber: number;
+  // null mientras el pago con Mercado Pago no se aprueba (todavia no es un pedido)
+  orderNumber: number | null;
   createdAt: string;
   status: string;
   orderType: 'delivery' | 'retiro' | string;
@@ -33,6 +34,10 @@ export interface MyOrder {
   sentAt: string | null;
   deliveredAt: string | null;
   cadeteName: string | null;
+  // Mercado Pago: 'aprobado' / 'reembolsado' en pedidos; ultimo resultado ('rejected', ...) en pagos pendientes
+  paymentStatus: string | null;
+  // Link para completar el pago (solo pagos pendientes no vencidos)
+  paymentUrl: string | null;
 }
 
 const EMPTY_PROFILE: CustomerProfile = { name: '', phone: '', address: '', addressNotes: '', marketingOptIn: false };
@@ -172,7 +177,7 @@ export function useCustomerAccount() {
     }
     setOrders((data || []).map((row: Record<string, unknown>) => ({
       id: row.id as string,
-      orderNumber: row.order_number as number,
+      orderNumber: (row.order_number as number | null) ?? null,
       createdAt: row.created_at as string,
       status: row.status as string,
       orderType: row.order_type as string,
@@ -185,6 +190,8 @@ export function useCustomerAccount() {
       sentAt: (row.sent_at as string | null) ?? null,
       deliveredAt: (row.delivered_at as string | null) ?? null,
       cadeteName: (row.cadete_name as string | null) ?? null,
+      paymentStatus: (row.payment_status as string | null) ?? null,
+      paymentUrl: (row.payment_url as string | null) ?? null,
     })));
   }, [userId]);
 

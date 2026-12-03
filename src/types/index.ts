@@ -2,7 +2,11 @@
 
 export type OrderType = 'delivery' | 'mostrador' | 'retiro' | 'mesa';
 export type OrderStatus = 'pendiente' | 'preparando' | 'listo' | 'enviado' | 'rendido' | 'cancelado';
-export type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta' | 'qr';
+// 'mercadopago': pagado online desde la tienda (lo crea el servidor, no se elige en el POS)
+export type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta' | 'qr' | 'mercadopago';
+
+// Estado del cobro online con Mercado Pago
+export type OnlinePaymentStatus = 'aprobado' | 'reembolsado';
 export type ProductCategory = 'pizzas' | 'empanadas' | 'bebidas' | 'postres' | 'promociones';
 export type CadeteStatus = 'disponible' | 'en_camino' | 'fuera_de_servicio';
 
@@ -83,6 +87,11 @@ export interface Order {
   items: OrderItem[];
   total: number;
   paymentMethod: PaymentMethod;
+  paymentStatus?: OnlinePaymentStatus;
+  mpPaymentId?: string;
+  paidAt?: string;
+  refundedAt?: string;
+  mpRefundId?: string;
   status: OrderStatus;
   statusHistory?: OrderStatusChange[];
   cadeteId?: string;
@@ -143,6 +152,7 @@ export interface CashShift {
     cardSales: number;
     transferSales: number;
     qrSales: number;
+    mercadopagoSales?: number;
     deliveredCount: number;
     cancelledCount: number;
     averageTicket: number;
@@ -165,6 +175,11 @@ export interface CompletedOrder {
   items: OrderItem[];
   total: number;
   paymentMethod: PaymentMethod;
+  paymentStatus?: OnlinePaymentStatus;
+  mpPaymentId?: string;
+  paidAt?: string;
+  refundedAt?: string;
+  mpRefundId?: string;
   status: OrderStatus;
   statusHistory?: OrderStatusChange[];
   estimatedTime?: number;
@@ -184,6 +199,7 @@ export interface DailyReport {
   cardSales: number;
   transferSales: number;
   qrSales: number;
+  mercadopagoSales?: number;
   cancelledOrders: number;
   averageTicket: number;
   topProducts: { productId: string; productName: string; quantity: number; total: number }[];

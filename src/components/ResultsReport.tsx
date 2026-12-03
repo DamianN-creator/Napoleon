@@ -32,7 +32,7 @@ type HistoryOrder = Order | CompletedOrder;
 // para no contar la misma venta dos veces.
 const isPedidosYaOrder = (customerName: string) => customerName.toLowerCase().includes('pedidosya');
 
-type SalesCategory = 'pedidosYa' | 'efectivo' | 'tarjeta' | 'transferencia' | 'qr';
+type SalesCategory = 'pedidosYa' | 'efectivo' | 'tarjeta' | 'transferencia' | 'qr' | 'mercadopago';
 
 interface SalesBreakdown {
   pedidosYa: number;
@@ -40,15 +40,17 @@ interface SalesBreakdown {
   tarjeta: number;
   transferencia: number;
   qr: number;
+  mercadopago: number;
 }
 
-const emptyBreakdown = (): SalesBreakdown => ({ pedidosYa: 0, efectivo: 0, tarjeta: 0, transferencia: 0, qr: 0 });
+const emptyBreakdown = (): SalesBreakdown => ({ pedidosYa: 0, efectivo: 0, tarjeta: 0, transferencia: 0, qr: 0, mercadopago: 0 });
 
 const SALES_BREAKDOWN_META: { key: Exclude<SalesCategory, 'pedidosYa'>; label: string; Icon: typeof Banknote; color: string }[] = [
   { key: 'efectivo', label: 'Efectivo', Icon: Banknote, color: 'text-green-400' },
   { key: 'tarjeta', label: 'Tarjeta', Icon: CreditCard, color: 'text-blue-400' },
   { key: 'transferencia', label: 'Transferencia', Icon: ArrowLeftRight, color: 'text-purple-400' },
   { key: 'qr', label: 'QR', Icon: QrCode, color: 'text-yellow-400' },
+  { key: 'mercadopago', label: 'Mercado Pago (online)', Icon: CreditCard, color: 'text-sky-400' },
 ];
 
 const SALES_CATEGORY_LABELS: Record<SalesCategory, string> = {
@@ -56,6 +58,7 @@ const SALES_CATEGORY_LABELS: Record<SalesCategory, string> = {
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
   qr: 'QR',
+  mercadopago: 'Mercado Pago (online)',
   pedidosYa: 'Pedidos Ya',
 };
 

@@ -94,6 +94,8 @@ export default function CashClosing() {
     const cardSales = rendidoOrders.filter(o => o.paymentMethod === 'tarjeta').reduce((sum, o) => sum + o.total, 0);
     const transferSales = rendidoOrders.filter(o => o.paymentMethod === 'transferencia').reduce((sum, o) => sum + o.total, 0);
     const qrSales = rendidoOrders.filter(o => o.paymentMethod === 'qr').reduce((sum, o) => sum + o.total, 0);
+    // Cobrado online por Mercado Pago: no entra al efectivo del arqueo
+    const mercadopagoSales = rendidoOrders.filter(o => o.paymentMethod === 'mercadopago').reduce((sum, o) => sum + o.total, 0);
     const cancelledOrders = orders.filter(o => o.status === 'cancelado').length;
     const avgTicket = orderCount > 0 ? totalSales / orderCount : 0;
 
@@ -119,6 +121,7 @@ export default function CashClosing() {
       cardSales,
       transferSales,
       qrSales,
+      mercadopagoSales,
       cancelledOrders,
       avgTicket,
       topProducts,
@@ -234,7 +237,8 @@ export default function CashClosing() {
       `Efectivo: $${sessionStats.cashSales.toLocaleString()}`,
       `Tarjeta: $${sessionStats.cardSales.toLocaleString()}`,
       `Transferencia: $${sessionStats.transferSales.toLocaleString()}`,
-      `QR: $${sessionStats.qrSales.toLocaleString()}`,
+      `QR: ${sessionStats.qrSales.toLocaleString()}`,
+      `Mercado Pago (online): ${sessionStats.mercadopagoSales.toLocaleString()}`,
     ];
     if (activeShift.arqueo) {
       lines.push('', 'ARQUEO', '-------------------',
@@ -475,6 +479,7 @@ export default function CashClosing() {
                         { label: 'Tarjeta', value: sessionStats.cardSales, icon: CreditCard, color: 'text-blue-400' },
                         { label: 'Transferencia', value: sessionStats.transferSales, icon: Smartphone, color: 'text-purple-400' },
                         { label: 'QR', value: sessionStats.qrSales, icon: Smartphone, color: 'text-yellow-400' },
+                        { label: 'Mercado Pago (online)', value: sessionStats.mercadopagoSales, icon: CreditCard, color: 'text-sky-400' },
                       ].map(({ label, value, icon: Icon, color }) => (
                         <div key={label} className="bg-gray-750 rounded-lg p-4 flex items-center justify-between">
                           <div className="flex items-center gap-3">
@@ -1163,6 +1168,7 @@ function ShiftDetail({
                 { label: 'Tarjeta', value: ss.cardSales, color: 'text-blue-400' },
                 { label: 'Transferencia', value: ss.transferSales, color: 'text-purple-400' },
                 { label: 'QR', value: ss.qrSales, color: 'text-yellow-400' },
+                { label: 'Mercado Pago (online)', value: ss.mercadopagoSales ?? 0, color: 'text-sky-400' },
               ].filter(m => m.value > 0).map(({ label, value, color }) => (
                 <div key={label} className="flex justify-between">
                   <span className="text-gray-400">{label}</span>

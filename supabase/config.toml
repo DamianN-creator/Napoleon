@@ -8,3 +8,10 @@ verify_jwt = false
 
 [functions.get-shop-status]
 verify_jwt = false
+
+# Mercado Pago llama sin sesion de Supabase; la funcion verifica el pago contra la API de MP
+[functions.mercadopago-webhook]
+verify_jwt = false
+
+[functions.mercadopago-refund]
+verify_jwt = true

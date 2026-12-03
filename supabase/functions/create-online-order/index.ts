@@ -43,7 +43,7 @@ interface OnlineOrderRequest {
   customerPhone: string;
   customerAddress?: string;
   orderType: 'delivery' | 'retiro';
-  paymentMethod: 'efectivo' | 'transferencia';
+  paymentMethod: 'efectivo' | 'transferencia' | 'mercadopago';
   cashAmount?: number;
   notes?: string;
   items: OnlineOrderItemInput[];
@@ -88,7 +88,7 @@ function validateRequest(body: unknown): { ok: true; value: OnlineOrderRequest }
   if (customerAddress.length > MAX_ADDRESS) return { ok: false, error: 'La direccion es demasiado larga' };
 
   const paymentMethod = b.paymentMethod;
-  if (paymentMethod !== 'efectivo' && paymentMethod !== 'transferencia') {
+  if (paymentMethod !== 'efectivo' && paymentMethod !== 'transferencia' && paymentMethod !== 'mercadopago') {
     return { ok: false, error: 'Metodo de pago invalido' };
   }
 
@@ -224,8 +224,138 @@ async function getCustomerAccount(authHeader: string | null): Promise<CustomerAc
   return { userId: data.user.id, email: data.user.email?.toLowerCase() || undefined };
 }
 
-async function handleCreateOrder(req: OnlineOrderRequest, account?: CustomerAccount): Promise<Response> {
+const MP_ACCESS_TOKEN = Deno.env.get("MP_ACCESS_TOKEN") ?? "";
+const STORE_URL = Deno.env.get("STORE_URL") ?? "https://napoleon-two.vercel.app/tienda";
+const PAYMENT_WINDOW_MINUTES = 30;
+
+// Mercado Pago pide fechas con zona horaria; usamos la de Argentina (-03:00)
+function toArgentinaIso(date: Date): string {
+  return new Date(date.getTime() - 3 * 60 * 60 * 1000).toISOString().replace('Z', '-03:00');
+}
+
+// A donde vuelve el cliente despues de pagar: la misma tienda desde la que compro
+// (si es la publicada o una de prueba local), si no la tienda publicada.
+function storeUrlFor(origin: string | null): string {
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return `${origin}/tienda`;
+  return STORE_URL;
+}
+
+interface OrderItemOut {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  notes?: string;
+}
+
+// Pago con Mercado Pago: el pedido queda guardado aparte (online_payments) y recien
+// entra a la cocina cuando mercadopago-webhook confirma el pago.
+async function startMercadoPagoCheckout(
+  req: OnlineOrderRequest,
+  account: CustomerAccount,
+  orderItems: OrderItemOut[],
+  total: number,
+  origin: string | null,
+): Promise<Response> {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + PAYMENT_WINDOW_MINUTES * 60 * 1000);
+  const paymentId = `pay-${now.getTime()}-${crypto.randomUUID().slice(0, 8)}`;
+  const storeUrl = storeUrlFor(origin);
+
+  const orderDraft = {
+    customerName: req.customerName,
+    customerPhone: req.customerPhone,
+    customerAddress: req.customerAddress,
+    notes: req.notes,
+    orderType: req.orderType,
+    channel: 'online',
+    customerUserId: account.userId,
+    items: orderItems,
+    total,
+    paymentMethod: 'mercadopago',
+  };
+
+  const { error: insertError } = await supabase.from('online_payments').insert({
+    id: paymentId,
+    user_id: account.userId,
+    order_draft: orderDraft,
+    total,
+    expires_at: expiresAt.toISOString(),
+  });
+  if (insertError) {
+    console.error('Error creating online payment:', insertError);
+    return jsonResponse({ error: 'No pudimos iniciar el pago. Intenta de nuevo.' }, 500);
+  }
+
+  const preference = {
+    items: orderItems.map(item => ({
+      id: item.productId,
+      title: item.productName.slice(0, 250),
+      quantity: item.quantity,
+      unit_price: item.unitPrice,
+      currency_id: 'ARS',
+    })),
+    payer: { name: req.customerName, email: account.email },
+    external_reference: paymentId,
+    notification_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/mercadopago-webhook`,
+    back_urls: {
+      success: `${storeUrl}?pago=aprobado`,
+      failure: `${storeUrl}?pago=rechazado`,
+      pending: `${storeUrl}?pago=pendiente`,
+    },
+    // Volver solo a la tienda al aprobarse (Mercado Pago no lo permite hacia localhost)
+    ...(storeUrl.startsWith('https://') ? { auto_return: 'approved' } : {}),
+    // Solo pagos que se aprueban o rechazan en el momento (nada de efectivo en Rapipago/Pago Facil)
+    binary_mode: true,
+    payment_methods: {
+      installments: 1,
+      excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }],
+    },
+    expires: true,
+    expiration_date_from: toArgentinaIso(now),
+    expiration_date_to: toArgentinaIso(expiresAt),
+    statement_descriptor: 'NAPOLEON PIZZERIA',
+  };
+
+  const mpResponse = await fetch('https://api.mercadopago.com/checkout/preferences', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${MP_ACCESS_TOKEN}`,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': paymentId,
+    },
+    body: JSON.stringify(preference),
+  });
+  const mpData = await mpResponse.json().catch(() => null) as { id?: string; init_point?: string } | null;
+
+  if (!mpResponse.ok || !mpData?.id || !mpData.init_point) {
+    console.error('Mercado Pago preference error:', mpResponse.status, JSON.stringify(mpData));
+    await supabase.from('online_payments').delete().eq('id', paymentId);
+    return jsonResponse({ error: 'No pudimos conectar con Mercado Pago. Intenta de nuevo o elegi otro medio de pago.' }, 502);
+  }
+
+  await supabase
+    .from('online_payments')
+    .update({ preference_id: mpData.id, checkout_url: mpData.init_point, updated_at: new Date().toISOString() })
+    .eq('id', paymentId);
+
+  return jsonResponse({ paymentId, checkoutUrl: mpData.init_point, total }, 200);
+}
+
+async function handleCreateOrder(req: OnlineOrderRequest, account: CustomerAccount | undefined, origin: string | null): Promise<Response> {
   const customerUserId = account?.userId;
+
+  if (req.paymentMethod === 'mercadopago') {
+    if (!MP_ACCESS_TOKEN) {
+      return jsonResponse({ error: 'El pago con Mercado Pago todavia no esta disponible.' }, 400);
+    }
+    if (!account?.email) {
+      return jsonResponse({ error: 'Ingresa a tu cuenta para pagar con Mercado Pago.' }, 401);
+    }
+  }
+
   if (!(await isShopOpen())) {
     return jsonResponse({ error: 'El local esta cerrado en este momento. Intenta mas tarde.' }, 400);
   }
@@ -264,6 +394,10 @@ async function handleCreateOrder(req: OnlineOrderRequest, account?: CustomerAcco
     : undefined;
 
   await findOrCreateCustomer(req.customerName, req.customerPhone, req.customerAddress, account?.email);
+
+  if (req.paymentMethod === 'mercadopago') {
+    return await startMercadoPagoCheckout(req, account!, orderItems, total, origin);
+  }
 
   const orderNumber = await getNextOrderNumber();
   const now = new Date().toISOString();
@@ -315,7 +449,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: validation.error }, 400);
     }
     const account = await getCustomerAccount(req.headers.get('Authorization'));
-    return await handleCreateOrder(validation.value, account);
+    return await handleCreateOrder(validation.value, account, req.headers.get('Origin'));
   } catch (error) {
     console.error('Error processing online order request:', error);
     return jsonResponse({ error: 'Error interno del servidor' }, 500);
