@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { Product, ProductCategory, RecipeItem } from '../types';
 import { categoryLabelFor } from '../data/categories';
+import { STOCK_VISIBLE_CATEGORIES, getProductStock } from '../utils/productStock';
 import {
   Package,
   Search,
@@ -380,6 +381,31 @@ export default function Products() {
                 <span className="bg-gray-700 text-gray-300 text-xs px-2 py-1 rounded">
                   {labelFor(product.category)}
                 </span>
+
+                {/* Stock disponible (bebidas y congelados) */}
+                {STOCK_VISIBLE_CATEGORIES.includes(product.category) && (() => {
+                  const stock = getProductStock(product, rawMaterials, subProducts);
+                  if (stock.units === null) {
+                    return (
+                      <p className="mt-2 text-xs text-gray-500 flex items-center gap-1">
+                        <Boxes className="w-3 h-3" />
+                        Sin stock vinculado: agrega un insumo en la receta
+                      </p>
+                    );
+                  }
+                  const color = stock.units === 0
+                    ? 'bg-red-500/20 text-red-300 border-red-500/40'
+                    : stock.low
+                      ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40'
+                      : 'bg-green-500/15 text-green-300 border-green-500/30';
+                  return (
+                    <div className={`mt-2 inline-flex items-center gap-1.5 text-sm font-medium px-2 py-1 rounded border ${color}`}>
+                      <Boxes className="w-4 h-4" />
+                      Stock: {stock.units} u.
+                      {stock.units === 0 ? ' (sin stock)' : stock.low ? ' (bajo)' : ''}
+                    </div>
+                  );
+                })()}
 
                 {/* Ingredients */}
                 {product.ingredients.length > 0 && (
