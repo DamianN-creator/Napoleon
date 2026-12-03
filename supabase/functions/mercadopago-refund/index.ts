@@ -56,8 +56,11 @@ Deno.serve(async (req: Request) => {
     }
     if (!MP_ACCESS_TOKEN) return jsonResponse({ error: "Mercado Pago no esta configurado" }, 400);
 
-    const body = await req.json().catch(() => ({})) as { orderId?: unknown };
+    const body = await req.json().catch(() => ({})) as { orderId?: unknown; keepSale?: unknown };
     const orderId = typeof body.orderId === "string" ? body.orderId : "";
+    // Si el sistema va a quitar la venta despues del reembolso, no la tocamos aca
+    // (evita que el aviso de este cambio la vuelva a mostrar en pantalla).
+    const keepSale = body.keepSale !== false;
     if (!orderId || orderId.length > 120) return jsonResponse({ error: "Pedido invalido" }, 400);
 
     const found = await findOrder(orderId);
@@ -93,7 +96,9 @@ Deno.serve(async (req: Request) => {
     const refundInfo = { paymentStatus: "reembolsado", refundedAt, mpRefundId: String(mpData.id) };
 
     // Guarda la marca en la base; el sistema tambien la aplica en pantalla al recibir la respuesta
-    const { data: current } = await supabase.from(found.table).select("data").eq("id", orderId).maybeSingle();
+    const { data: current } = keepSale
+      ? await supabase.from(found.table).select("data").eq("id", orderId).maybeSingle()
+      : { data: null };
     if (current?.data) {
       await supabase
         .from(found.table)

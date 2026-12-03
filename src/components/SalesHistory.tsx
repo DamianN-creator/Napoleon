@@ -80,41 +80,6 @@ export default function SalesHistory() {
     closeOrderDetail();
   }, [showOrderDetail, deleteSale, closeOrderDetail]);
 
-  // Devuelve el dinero de un pedido pagado con Mercado Pago (lo hace el servidor)
-  const handleRefund = useCallback(async () => {
-    if (!showOrderDetail) return;
-    setRefunding(true);
-    setRefundError(null);
-    const { data, error } = await supabase.functions.invoke('mercadopago-refund', {
-      body: { orderId: showOrderDetail.id },
-    });
-    setRefunding(false);
-    if (error || !data?.ok) {
-      let message = data?.error as string | undefined;
-      if (!message && error && 'context' in error) {
-        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
-        message = body?.error;
-      }
-      setRefundError(message || 'No se pudo hacer el reembolso. Intenta de nuevo.');
-      return;
-    }
-    const refund = {
-      paymentStatus: 'reembolsado' as const,
-      refundedAt: data.refundedAt as string,
-      mpRefundId: data.mpRefundId as string,
-    };
-    if ('shiftId' in showOrderDetail) {
-      const updated: CompletedOrder = { ...showOrderDetail, ...refund };
-      updateCompletedOrder(updated);
-      setShowOrderDetail(updated);
-    } else {
-      const updated: Order = { ...showOrderDetail, ...refund };
-      updateOrder(updated);
-      setShowOrderDetail(updated);
-    }
-    setConfirmRefund(false);
-  }, [showOrderDetail, updateOrder, updateCompletedOrder]);
-
   const startEditOrder = useCallback((order: HistoryOrder) => {
     const d = new Date(order.createdAt);
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -129,6 +94,52 @@ export default function SalesHistory() {
       total: order.total,
     });
   }, []);
+
+  // Devuelve el dinero de un pedido pagado con Mercado Pago (lo hace el servidor)
+  // keepSale=false: se devuelve el dinero y la venta se quita (como "Borrar venta": stock, cadete y caja).
+  // keepSale=true: el cliente pago de otra forma; la venta queda y se abre la edicion para cambiar el metodo.
+  const handleRefund = useCallback(async (keepSale: boolean) => {
+    if (!showOrderDetail) return;
+    setRefunding(true);
+    setRefundError(null);
+    const { data, error } = await supabase.functions.invoke('mercadopago-refund', {
+      body: { orderId: showOrderDetail.id, keepSale },
+    });
+    setRefunding(false);
+    if (error || !data?.ok) {
+      let message = data?.error as string | undefined;
+      if (!message && error && 'context' in error) {
+        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+        message = body?.error;
+      }
+      setRefundError(message || 'No se pudo hacer el reembolso. Intenta de nuevo.');
+      return;
+    }
+    if (!keepSale) {
+      deleteSale(showOrderDetail.id);
+      closeOrderDetail();
+      return;
+    }
+    const refund = {
+      paymentStatus: 'reembolsado' as const,
+      refundedAt: data.refundedAt as string,
+      mpRefundId: data.mpRefundId as string,
+    };
+    let updated: HistoryOrder;
+    if ('shiftId' in showOrderDetail) {
+      const completed: CompletedOrder = { ...showOrderDetail, ...refund };
+      updateCompletedOrder(completed);
+      updated = completed;
+    } else {
+      const order: Order = { ...showOrderDetail, ...refund };
+      updateOrder(order);
+      updated = order;
+    }
+    setShowOrderDetail(updated);
+    setConfirmRefund(false);
+    // Para que cargue con que pago el cliente
+    startEditOrder(updated);
+  }, [showOrderDetail, updateOrder, updateCompletedOrder, deleteSale, closeOrderDetail, startEditOrder]);
 
   const handleSaveEdit = useCallback(() => {
     if (!showOrderDetail || !editForm) return;
@@ -896,25 +907,46 @@ export default function SalesHistory() {
                 {confirmRefund && isSuperAdmin && (
                   <div className="space-y-3">
                     <p className="text-gray-300 text-sm">
-                      Se le devuelven ${showOrderDetail.total.toLocaleString()} al cliente por Mercado Pago.
-                      No se puede deshacer. El pedido no se borra: si corresponde, cancelalo o borralo aparte.
+                      Se le devuelven ${showOrderDetail.total.toLocaleString()} al cliente por Mercado Pago. No se puede deshacer.
                     </p>
-                    <div className="flex gap-2">
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => handleRefund(false)}
+                        disabled={refunding}
+                        className="w-full py-2 px-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg disabled:opacity-50 text-left"
+                      >
+                        {refunding ? 'Reembolsando...' : 'Reembolsar y quitar la venta'}
+                        <span className="block text-xs font-normal text-sky-100">
+                          Deja de contar en caja, historial e informe; se devuelve el stock y se le resta al cadete.
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => handleRefund(true)}
+                        disabled={refunding}
+                        className="w-full py-2 px-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg disabled:opacity-50 text-left"
+                      >
+                        Reembolsar y dejar la venta
+                        <span className="block text-xs text-gray-400">
+                          Si el cliente pago de otra forma: despues elegis el nuevo metodo de pago.
+                        </span>
+                      </button>
                       <button
                         onClick={() => setConfirmRefund(false)}
                         disabled={refunding}
-                        className="flex-1 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg disabled:opacity-50"
+                        className="w-full py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg disabled:opacity-50"
                       >
                         Cancelar
                       </button>
-                      <button
-                        onClick={handleRefund}
-                        disabled={refunding}
-                        className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg disabled:opacity-50"
-                      >
-                        {refunding ? 'Reembolsando...' : 'Confirmar reembolso'}
-                      </button>
                     </div>
+                  </div>
+                )}
+                {isSuperAdmin && showOrderDetail.paymentStatus === 'reembolsado' && showOrderDetail.paymentMethod === 'mercadopago' && !confirmDelete && (
+                  <div className="text-sm text-gray-300">
+                    El dinero ya se devolvio, pero la venta sigue contando.{' '}
+                    <button onClick={() => setConfirmDelete(true)} className="text-sky-300 font-medium hover:underline">
+                      Quitar la venta
+                    </button>
+                    {' '}o editala para cargar el metodo con que pago.
                   </div>
                 )}
                 {refundError && <p className="text-red-400 text-sm">{refundError}</p>}
